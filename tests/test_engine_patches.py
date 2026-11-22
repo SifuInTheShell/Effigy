@@ -125,3 +125,35 @@ def test_single_sequence_mask_matches_the_reference():
     mask = BlockDiagonalMask.from_seqlens([9], [5])  # the direct SDPA path
     got = memory_efficient_attention(q[None], k[None], v[None], mask)[0]
     torch.testing.assert_close(got, reference(q, k, v, [9], [5]))
+
+
+def test_lazy_flow_models_stream_weights_onto_the_gpu_and_drop_them(tmp_path):
+    if not torch.cuda.is_available():
+        pytest.skip("builds on the GPU")
+    import json
+    import types
+
+    from safetensors.torch import save_file
+
+    from engine.trellis2.patches import lazy_flow_models
+
+    class TinyFlowModel(torch.nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width, self.lin = width, torch.nn.Linear(width, width)
+            self.register_buffer("rope_phases", torch.arange(width, dtype=torch.float32))
+
+    src = TinyFlowModel(4)
+    sd = {k: v.to(torch.float32) for k, v in src.state_dict().items() if k != "rope_phases"}
+    save_file(sd, str(tmp_path / "m.safetensors"))
+    (tmp_path / "m.json").write_text(json.dumps({"name": "TinyFlowModel", "args": {"width": 4}}))
+    mod = types.SimpleNamespace(TinyFlowModel=TinyFlowModel, from_pretrained=lambda p: 1 / 0)
+    lazy_flow_models(mod)
+
+    m = mod.from_pretrained(str(tmp_path / "m"))
+    assert m.width == 4 and m.lin.weight.is_meta  # attributes there, no weights held
+    m.to(torch.device("cuda"))
+    torch.testing.assert_close(m.lin.weight.cpu(), sd["lin.weight"])
+    torch.testing.assert_close(m.rope_phases.cpu(), torch.arange(4.0))  # not in the checkpoint
+    m.cpu()
+    assert m.lin.weight.is_meta and m.rope_phases.is_meta

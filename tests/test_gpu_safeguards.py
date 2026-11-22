@@ -277,7 +277,7 @@ def test_the_best_fit_is_the_default_and_a_1536_job_steps_down(monkeypatch, tmp_
     )  # the lightest: the job says why
     assert presets.need_gb("trellis2", hd) == 19.4 and presets.need_gb("trellis2", hq) == 13.3
     assert presets.need_gb("trellis2", {"weights": "fast", "pipeline_type": "1536_cascade"}) == 15.1
-    assert presets.ram_need("trellis2", hd) == 28 and presets.ram_need("trellis2", hq) == 20
+    assert presets.ram_need("trellis2", hd) == 12 and presets.ram_need("trellis2", hq) == 8
     assert presets.lighter("trellis2", 14.66, hd) == {"pipeline_type": "1024_cascade"}
     assert presets.lighter("trellis2", 10.42, hd) == {
         "pipeline_type": "1024_cascade",
@@ -445,10 +445,10 @@ def test_ram_is_checked_like_vram(monkeypatch):
     monkeypatch.setattr(jobs, "_smi", fake_smi(16303, 15500))
     monkeypatch.setattr(jobs, "_worker", None)
     fast = SimpleNamespace(step="trellis2", params={"weights": "fast"}, budget=None)
-    monkeypatch.setattr(presets, "ram_gb", lambda: (31.7, 12.0))  # a game and a browser hold 20 GB
+    monkeypatch.setattr(presets, "ram_gb", lambda: (31.7, 6.0))  # a game and a browser hold 26 GB
     err = jobs._preflight(fast)
     assert err["code"] == "oom" and "free memory (RAM)" in err["message"]
-    assert "12.0 of 32 GB free" in err["message"] and "suggest" not in err  # Fast needs it too
+    assert "6.0 of 32 GB free" in err["message"] and "suggest" not in err  # Fast needs it too
     monkeypatch.setattr(presets, "ram_gb", lambda: (31.7, 24.0))
     assert jobs._preflight(fast) is None
     # the resident worker already holds Fast: nothing to load, no RAM needed; Faithful would be a fresh
