@@ -3,7 +3,8 @@ intensity (0-1), a duration and loop. SP1: `idle`, `land`, `win`; SP2 (2026-12-0
 `big_win`, `dim`, `transform`, `shine` (a bright band sweeping across, clipped to the symbol's outline: the rig's
 `shine` bone and slot, `steps/rig2d.py` adds them with the clip). Names and default lengths: research 20 §10
 (decided 2026-12-03; `shine` 1 s, ours). A looping clip ends where it begins. The template moves the anchor
-(`steps/rig2d.py`): a `pendulum` hangs from it, so its idle sways round it instead of breathing."""
+(`steps/rig2d.py`): a `pendulum` hangs from it, so its idle sways round it instead of breathing; a `stack`
+(letters, cards) plays each clip on every piece, one after another (`staggered`)."""
 
 import math
 
@@ -22,7 +23,8 @@ DEFAULTS = {
     "shine": (1.0, False),
 }
 SHINE_TILT = 20  # degrees the band leans from upright
-TEMPLATES = ("single", "pivot-bottom", "pendulum")
+TEMPLATES = ("single", "pivot-bottom", "pendulum", "stack")
+STAGGER = 0.08  # s between one piece's clip and the next's in a stack
 WHITE, CLEAR = [1.0, 1.0, 1.0, 1.0], [1.0, 1.0, 1.0, 0.0]
 
 
@@ -151,6 +153,22 @@ BUILDERS = {
     "transform": _transform,
     "shine": _shine,
 }
+
+
+def staggered(made: dict, pieces: int) -> dict:
+    """A clip made for the root and the `body`/`glow` slots, spread over a stack's pieces: piece i plays it on its
+    bone `piece_<i>` and slots `body_<i>`, `glow_<i>`, STAGGER * i s after the first; the clip as much longer."""
+
+    def later(keys: list[dict], dt: float) -> list[dict]:
+        return [k | {"time": round(k["time"] + dt, 4)} for k in keys]
+
+    out = {"duration": round(made["duration"] + STAGGER * (pieces - 1), 4), "loop": made["loop"]}
+    for i in range(pieces):
+        for timeline, keys in made.get("bones", {}).get("root", {}).items():
+            out.setdefault("bones", {}).setdefault(f"piece_{i}", {})[timeline] = later(keys, STAGGER * i)
+        for slot, timelines in made.get("slots", {}).items():
+            out.setdefault("slots", {})[f"{slot}_{i}"] = {"color": later(timelines["color"], STAGGER * i)}
+    return out
 
 
 def clip(

@@ -330,7 +330,9 @@ owner remove it). The result lists the absolute paths. Export the **checked** ve
   with an AnimationPlayer. Clips: idle 2 s looping, float 1.5 s looping, anticipation 1 s looping, land 0.4 s, win 1 s,
   big_win 2 s, dim 0.3 s, transform 0.8 s, shine 1 s (a bright band sweeping across inside the symbol's outline:
   it adds a clipping slot, a `shine` bone and slot), each `{"name", "intensity", "duration", "loop"}` to change it;
-  `"template"`: single (the anchor in the middle), pivot-bottom (stands and squashes), pendulum (hangs and sways).
+  `"template"`: single (the anchor in the middle), pivot-bottom (stands and squashes), pendulum (hangs and sways),
+  stack (a word's letters or a row of cards, split where a column is fully clear: each piece plays the clips in
+  turn; no shine).
   `run_step(asset, <rig version>, "clips2d", {"clips": [...], "replace": false})` changes a rig's clips on the same
   art.
 - Terrain tilesets (research 21's 2D-5): from two seamless tiles of one asset (`concepts` op `tile`, twice),

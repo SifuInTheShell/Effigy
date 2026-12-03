@@ -233,7 +233,8 @@ def test_every_clip_holds_and_the_looping_ones_close(monkeypatch):
     """SP2: the whole clip library on one rig, each template."""
     _square_outline(monkeypatch)
     for template in _clips2d.TEMPLATES:
-        p = rig2d._params({"size": 0, "template": template, "clips": list(_clips2d.BUILDERS)})
+        clips = [c for c in _clips2d.BUILDERS if not (template == "stack" and c == "shine")]  # a stack has no one outline
+        p = rig2d._params({"size": 0, "template": template, "clips": clips})
         rig = rig2d.build(Image.new("RGBA", (20, 40), (9, 9, 9, 255)), False, p, "x")[0]
         assert _rig2d.validate(rig) == [], template
         for name, an in rig["animations"].items():
@@ -241,7 +242,7 @@ def test_every_clip_holds_and_the_looping_ones_close(monkeypatch):
                 for tl in an.get("bones", {}).get("root", {}).values():
                     assert tl[0]["value"] == tl[-1]["value"], (template, name)
     y = {t: rig2d.build(Image.new("RGBA", (20, 40), (9, 9, 9, 255)), False, rig2d._params({"size": 0, "template": t}), "x")[0]
-         ["attachments"]["body"]["body"]["y"] for t in _clips2d.TEMPLATES}
+         ["attachments"]["body"]["body"]["y"] for t in ("single", "pivot-bottom", "pendulum")}
     assert y == {"single": 0, "pivot-bottom": 20, "pendulum": -20}  # the picture's middle from the anchor
     sway = _clips2d.clip("idle", 40, 0.5, template="pendulum")["bones"]["root"]
     assert list(sway) == ["rotate"] and max(k["value"] for k in sway["rotate"]) == 3.0
@@ -273,3 +274,39 @@ def test_clips2d_changes_the_clips_on_the_same_art(tmp_path):
     for bad_in, params in ((src, {"clips": ["dim"]}), (made, {"clips": []}), (made, {"clips": ["x"]})):
         with pytest.raises(StepError):
             clips2d.run("run", str(bad_in), str(tmp_path / "050"), params)
+
+
+def _word():
+    """Three pieces between clear columns (a short word), and a one-column speck after the second."""
+    a = np.zeros((20, 60, 4), np.uint8)
+    a[5:20, 0:15] = (200, 30, 30, 255)  # 15 tall
+    a[0:20, 20:35] = (30, 200, 30, 255)  # 20 tall
+    a[19, 36] = (30, 200, 30, 255)  # a speck: joins the piece before it
+    a[10:20, 40:60] = (30, 30, 200, 255)  # 10 tall
+    return Image.fromarray(a, "RGBA")
+
+
+def test_a_stack_plays_each_clip_on_every_piece_in_turn():
+    word = _word()
+    assert rig2d.pieces(word) == [(0, 5, 15, 20), (20, 0, 37, 20), (40, 10, 60, 20)]
+    p = rig2d._params({"size": 0, "template": "stack", "clips": ["idle", "win", "dim"]})
+    rig, pictures = rig2d.build(word, False, p, "x")
+    assert _rig2d.validate(rig) == [] and rig["meta"]["pieces"] == 3
+    assert [b["name"] for b in rig["bones"]] == ["root", "piece_0", "piece_1", "piece_2"]
+    assert rig["bones"][1] == {"name": "piece_0", "parent": "root", "length": 0, "x": -22.5, "y": 0, "rotation": 0}
+    assert [s["name"] for s in rig["slots"]] == ["body_0", "body_1", "body_2", "glow_0", "glow_1", "glow_2"]
+    assert pictures["parts/body_1.png"].size == (17, 20) and rig["attachments"]["body_2"]["body"]["y"] == 5
+    win = rig["animations"]["win"]
+    assert win["duration"] == 1.0 + 2 * _clips2d.STAGGER
+    starts = [win["bones"][f"piece_{i}"]["translate"][0]["time"] for i in range(3)]
+    assert starts == [0, _clips2d.STAGGER, 2 * _clips2d.STAGGER] and "root" not in win["bones"]
+    assert set(win["slots"]) == {"glow_0", "glow_1", "glow_2"} and set(rig["animations"]["dim"]["slots"]) == {"body_0", "body_1", "body_2"}
+    for i in range(3):  # a looping clip still ends where it begins, piece by piece
+        scale = rig["animations"]["idle"]["bones"][f"piece_{i}"]["scale"]
+        assert scale[0]["value"] == scale[-1]["value"]
+    # the setup pose draws the word as it was
+    frame = np.asarray(_rig2d.render(rig, pictures, None, 0, (60, 20), (30, 20)))
+    assert np.array_equal(frame[..., 3] > 0, np.asarray(word)[..., 3] > 0)
+    assert [s["name"] for s in _spine.skeleton(rig)["slots"]][:3] == ["body_0", "body_1", "body_2"]
+    with pytest.raises(StepError):
+        rig2d.build(word, False, rig2d._params({"size": 0, "template": "stack", "clips": ["shine"]}), "x")

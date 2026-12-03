@@ -812,6 +812,7 @@ const TEMPLATES_2D: [string, string][] = [
   ["single", "In the middle"],
   ["pivot-bottom", "Standing on its bottom"],
   ["pendulum", "Hanging from its top"],
+  ["stack", "Letters or cards: each piece in turn"],
 ];
 
 /** Research 20 SP1: a symbol's skeletal rig and clips from this picture (steps/rig2d.py); on a rig, its clips
@@ -837,7 +838,13 @@ function SkeletalForm(props: { asset: string; version: Meta; picked: string; cha
       {!rigged && (
         <label>
           Where it moves from
-          <select value={template} onChange={(e) => setTemplate(e.target.value)}>
+          <select
+            value={template}
+            onChange={(e) => {
+              setTemplate(e.target.value);
+              if (e.target.value === "stack") setClips((c) => c.filter((x) => x !== "shine")); // one outline: not a stack's
+            }}
+          >
             {TEMPLATES_2D.map(([id, text]) => (
               <option key={id} value={id}>
                 {text}
@@ -856,7 +863,7 @@ function SkeletalForm(props: { asset: string; version: Meta; picked: string; cha
         <legend>Clips</legend>
         {CLIPS_2D.map(([id, text]) => (
           <label key={id} className="choice">
-            <input type="checkbox" checked={clips.includes(id)} onChange={(e) => toggle(id, e.target.checked)} />
+            <input type="checkbox" checked={clips.includes(id)} disabled={id === "shine" && template === "stack" && !rigged} onChange={(e) => toggle(id, e.target.checked)} />
             <span>{text}</span>
           </label>
         ))}

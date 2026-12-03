@@ -4,8 +4,10 @@ op run on a version with a picture (`image`, or `key` one of its `image_<k>`: a 
 rig2d.json (`steps/_rig2d.py`'s model), parts/body.png (and parts/shine.png with the `shine` clip), preview.webp
 (every clip once, 15 fps), report.json.
 params: {kind: "symbol", parts: "whole", size: 256 (px, the longer side; 0 keeps the picture's; pixel art scales by
-whole numbers, nearest), template: single | pivot-bottom | pendulum (SP2: the anchor at the symbol's middle, its
-bottom (it stands and squashes there) or its top (it hangs and sways)), clips: ["idle", "land", "win"] (names
+whole numbers, nearest), template: single | pivot-bottom | pendulum | stack (SP2: the anchor at the symbol's
+middle, its bottom (it stands and squashes there) or its top (it hangs and sways); a stack's pieces, the parts
+between fully clear columns (the letters of a word, a row of cards), each stand on their own bone at their bottom
+and play every clip one after another), clips: ["idle", "land", "win"] (names
 from `_clips2d.BUILDERS`, or {"name", "intensity", "duration", "loop"}), intensity: 0.5 (0-1, the default of every
 clip), key}. A symbol: one root bone at its anchor, a slot `body` with the picture trimmed to what is opaque, and
 an additive slot `glow` with the same picture, clear in the setup pose, that the wins' flashes light. The `shine`
@@ -73,6 +75,8 @@ def build(picture: Image.Image, pixel: bool, p: dict, source: str) -> tuple[dict
             size = (max(1, round(part.width * f)), max(1, round(part.height * f)))
             part = part.resize(size, Image.Resampling.LANCZOS)
     w, h = part.size
+    if p["template"] == "stack":
+        return _stack(part, pixel, p, source)
     # the picture's middle from the anchor: at it, above it (stands on it), below it (hangs from it)
     y = {"single": 0, "pivot-bottom": h / 2, "pendulum": -h / 2}[p["template"]]
     region = {"type": "region", "image": "parts/body.png", "width": w, "height": h, "x": 0, "y": y}
@@ -89,6 +93,58 @@ def build(picture: Image.Image, pixel: bool, p: dict, source: str) -> tuple[dict
         "meta": {"kind": p["kind"], "template": p["template"], "source": source, "pixel_art": pixel},
     }
     pictures = {"parts/body.png": part}
+    return animate(rig, p, pictures), pictures
+
+
+def pieces(part: Image.Image) -> list[tuple[int, int, int, int]]:
+    """A stack's pieces: the boxes (left, top, right, bottom) of the runs of columns between fully clear ones, a
+    run narrower than a fiftieth of the picture joined to the one before (a speck, a serif's tip)."""
+    import numpy as np
+
+    a = np.asarray(part.getchannel("A")) > 8
+    filled = a.any(0)
+    runs, start = [], None
+    for x, on in enumerate([*filled, False]):
+        if on and start is None:
+            start = x
+        elif not on and start is not None:
+            if runs and x - start < max(2, part.width / 50):
+                runs[-1] = (runs[-1][0], x)
+            else:
+                runs.append((start, x))
+            start = None
+    boxes = []
+    for x0, x1 in runs or [(0, part.width)]:
+        rows = np.flatnonzero(a[:, x0:x1].any(1))
+        boxes.append((x0, int(rows[0]) if len(rows) else 0, x1, int(rows[-1]) + 1 if len(rows) else part.height))
+    return boxes
+
+
+def _stack(part: Image.Image, pixel: bool, p: dict, source: str) -> tuple[dict, dict[str, Image.Image]]:
+    """A stack's rig: the root at the picture's bottom middle, each piece on a bone `piece_<i>` at its own bottom
+    middle with its slots `body_<i>` and (additive, clear) `glow_<i>`."""
+    w, h = part.size
+    bones = [{"name": "root", "parent": None, "length": 0, "x": 0, "y": 0, "rotation": 0}]
+    bodies, glows, attachments, pictures = [], [], {}, {}
+    for i, (x0, y0, x1, y1) in enumerate(pieces(part)):
+        image = f"parts/body_{i}.png"
+        pictures[image] = part.crop((x0, y0, x1, y1))
+        x, y = round((x0 + x1) / 2 - w / 2, 2), h - y1  # its bottom middle, y up from the picture's bottom
+        bones.append({"name": f"piece_{i}", "parent": "root", "length": 0, "x": x, "y": y, "rotation": 0})
+        region = {"type": "region", "image": image, "width": x1 - x0, "height": y1 - y0, "x": 0, "y": (y1 - y0) / 2}
+        white, clear = [1.0, 1.0, 1.0, 1.0], [1.0, 1.0, 1.0, 0.0]
+        bodies.append({"name": f"body_{i}", "bone": f"piece_{i}", "attachment": "body", "blend": "normal", "color": white})
+        glows.append({"name": f"glow_{i}", "bone": f"piece_{i}", "attachment": "glow", "blend": "additive", "color": clear})
+        attachments[f"body_{i}"], attachments[f"glow_{i}"] = {"body": dict(region)}, {"glow": dict(region)}
+    rig = {
+        "rig2d": 1,
+        "size": [w, h],
+        "bones": bones,
+        "slots": bodies + glows,
+        "attachments": attachments,
+        "animations": {},
+        "meta": {"kind": p["kind"], "template": "stack", "source": source, "pixel_art": pixel, "pieces": len(bodies)},
+    }
     return animate(rig, p, pictures), pictures
 
 
@@ -129,13 +185,15 @@ def add_shine(rig: dict, pictures: dict[str, Image.Image]) -> None:
 def animate(rig: dict, p: dict, pictures: dict[str, Image.Image]) -> dict:
     """`rig` with the clips `p` asks for, made for its size and template (`clips2d` calls it on a made rig); the
     `shine` clip adds its parts to the rig and their pictures to `pictures`."""
-    w, h = rig["size"]
+    (w, h), template = rig["size"], rig["meta"]["template"]
     for c in p["clips"]:
+        if c["name"] == "shine" and template == "stack":
+            raise StepError("bad_params", "shine sweeps one outline: not on a stack (its pieces move apart)")
         if c["name"] == "shine":
             add_shine(rig, pictures)
-        k, template = float(c.get("intensity", p["intensity"])), rig["meta"]["template"]
+        k = float(c.get("intensity", p["intensity"]))
         made = _clips2d.clip(c["name"], h, k, c.get("duration"), c.get("loop"), template, width=w)
-        rig["animations"][c["name"]] = made
+        rig["animations"][c["name"]] = _clips2d.staggered(made, rig["meta"]["pieces"]) if template == "stack" else made
     return rig
 
 
