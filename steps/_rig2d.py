@@ -102,7 +102,7 @@ def value_at(keys: list[dict], t: float):
 
 def local_pose(rig: dict, animation: str | None, t: float) -> dict[str, tuple[float, float, float, float, float]]:
     """Every bone's local (x, y, rotation, scale_x, scale_y) at time `t` of `animation` (None: the setup pose)."""
-    timelines = rig["animations"][animation]["bones"] if animation else {}
+    timelines = rig["animations"][animation].get("bones", {}) if animation else {}
     pose = {}
     for b in rig["bones"]:
         x, y, r = b.get("x", 0.0), b.get("y", 0.0), b.get("rotation", 0.0)

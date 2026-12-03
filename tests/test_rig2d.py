@@ -74,8 +74,13 @@ def test_step_writes_the_rig_the_part_and_a_preview(tmp_path):
     rig = json.loads((out / "rig2d.json").read_text())
     assert _rig2d.validate(rig) == [] and rig["size"] == [80, 120]  # trimmed to 40 x 60, scaled to 120 tall
     assert list(rig["animations"]) == ["idle", "win"] and [s["blend"] for s in rig["slots"]] == ["normal", "additive"]
-    preview = Image.open(out / "preview.webp")
-    assert preview.n_frames == r["metrics"]["preview_frames"] == 30 + 15  # 2 s and 1 s at 15 fps
+    assert r["metrics"]["preview_frames"] == 30 + 15  # 2 s and 1 s at 15 fps
+    preview, total = Image.open(out / "preview.webp"), 0
+    for k in range(preview.n_frames):  # WebP folds a frame that does not change into the one before
+        preview.seek(k)
+        preview.load()
+        total += preview.info["duration"]
+    assert total == 45 * round(1000 / rig2d.PREVIEW_FPS)
     pixel = tmp_path / "p"
     src = _picture(pixel, "010_pixelize", "pixelize", (10, 15))
     (pixel / "020").mkdir()
