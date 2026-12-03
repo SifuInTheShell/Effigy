@@ -11,7 +11,8 @@ animating a picture (video models) is left to the user's own tools. Sprite anima
 frames in the in-app editor stay in scope. Revised 2026-11-27 (§5.7): procedural *skeletal* animation of Effigy's own
 assets (Spine and engine 2D skeletons, research 20) is in scope; video-model animation stays out. Decisions the owner must make: §9. The build plan: §8 (proposed
 **M50–M58**, not yet in IMPLEMENTATION.md §4; its §3.2 rows are listed in §8.0 as one contract PR). Nothing here has
-run on the laptop; every VRAM number is the source's or marked (est.).
+run on the laptop; every VRAM number is the source's or marked (est.). The 2D side as a workflow of its own (stages, game data, sets,
+material): research 21 (2026-12-03).
 
 ## 1. Bottom line
 
@@ -355,7 +356,7 @@ reads `sheet.json`, `report.json`, `layers.json`; `describe_steps` picks the new
 | LayerDiffuse-SDXL (soft alpha) | a glow/smoke sprite is needed that a cut-out cannot give (adds SDXL, 7 GB) |
 | LoRA training (ai-toolkit) | the owner wants a house style from their own art (needs Z-Image base, 16 GB) |
 | Tiled/LDtk level files | a level editor is wanted; the engine's own editors do it today |
-| Normal-mapped sprites | 2D lighting is wanted in the game (`normal_maps` param exists, default off) |
+| Normal-mapped sprites | 2D lighting is wanted in the game (no param yet, though this row said so until 2026-12-03; research 21's 2D-4) |
 | 8-direction sprites | a top-down game; a brawler mirrors one side view |
 | HiDream-O1 / Ming-Design trials | klein-4B edits or UI icons disappoint |
 
