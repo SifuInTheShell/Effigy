@@ -1,0 +1,135 @@
+"""A 2D skeletal rig with its clips from a picture (research 20 SP1; research 21's Animate stage, 2026-12-03).
+
+op run on a version with a picture (`image`, or `key` one of its `image_<k>`: a cut-out, pixel art, an upload) →
+rig2d.json (`steps/_rig2d.py`'s model), parts/body.png, preview.webp (every clip once, 15 fps), report.json.
+params: {kind: "symbol", parts: "whole", size: 256 (px, the longer side; 0 keeps the picture's; pixel art scales by
+whole numbers, nearest), clips: ["idle", "land", "win"] (names, or {"name", "intensity", "duration", "loop"}),
+intensity: 0.5 (0-1, the default of every clip), key}. A symbol: one root bone at its middle, a slot `body` with
+the picture trimmed to what is opaque, and an additive slot `glow` with the same picture, clear in the setup pose,
+that the win's flash lights. The exports: `export` profiles `spine` and `godot-skeleton2d`.
+"""
+
+import json
+import re
+from pathlib import Path
+
+from PIL import Image
+
+from steps import _clips2d, _rig2d
+from steps._common import StepError, main, progress
+
+KINDS, PARTS = ("symbol",), ("whole",)
+PIXEL_STEPS = ("pixelize", "sprites")
+PREVIEW_FPS, PREVIEW_MOST = 15, 150  # frames: a preview of every clip once, at most 10 s
+
+
+def _params(params: dict) -> dict:
+    p = {"kind": "symbol", "parts": "whole", "size": 256, "clips": ["idle", "land", "win"], "intensity": 0.5} | params
+    clips = [c if isinstance(c, dict) else {"name": c} for c in p["clips"]]
+    ok = (
+        p["kind"] in KINDS
+        and p["parts"] in PARTS
+        and isinstance(p["size"], int)
+        and (p["size"] == 0 or 16 <= p["size"] <= 2048)
+        and 0 <= float(p["intensity"]) <= 1
+        and clips
+        and all(c.get("name") in _clips2d.BUILDERS for c in clips)
+        and len({c["name"] for c in clips}) == len(clips)
+        and all(0 <= float(c.get("intensity", 0)) <= 1 and 0 <= float(c.get("duration") or 0) <= 30 for c in clips)
+    )
+    if not ok:
+        raise StepError("bad_params", f"bad rig2d params: {params} (clips from {sorted(_clips2d.BUILDERS)})")
+    return p | {"clips": clips}
+
+
+def _picture(in_dir: Path, key: str | None) -> tuple[Image.Image, bool, str]:
+    """(the picture, whether it is pixel art, the input version's name)."""
+    meta = json.loads((in_dir / "meta.json").read_text(encoding="utf-8"))
+    outs = meta.get("outputs", {})
+    key = key or "image"
+    if not re.fullmatch(r"image(_\d+)?", key) or key not in outs:
+        raise StepError("missing_input", f"{meta['version']} has no picture {key!r} (a sheet of frames: pick one)")
+    return Image.open(in_dir / outs[key]).convert("RGBA"), meta.get("step") in PIXEL_STEPS, meta["version"]
+
+
+def build(picture: Image.Image, pixel: bool, p: dict, source: str) -> tuple[dict, Image.Image]:
+    """(the rig, its one part's picture): research 20 SP1's symbol."""
+    box = picture.getchannel("A").getbbox() or (0, 0, picture.width, picture.height)
+    part = picture.crop(box)
+    if p["size"]:
+        if pixel:  # whole numbers only: a pixel stays square
+            f = max(1, p["size"] // max(part.size))
+            part = part.resize((part.width * f, part.height * f), Image.Resampling.NEAREST)
+        else:
+            f = p["size"] / max(part.size)
+            size = (max(1, round(part.width * f)), max(1, round(part.height * f)))
+            part = part.resize(size, Image.Resampling.LANCZOS)
+    w, h = part.size
+    region = {"type": "region", "image": "parts/body.png", "width": w, "height": h, "x": 0, "y": 0}
+    rig = {
+        "rig2d": 1,
+        "size": [w, h],
+        "bones": [{"name": "root", "parent": None, "length": 0, "x": 0, "y": 0, "rotation": 0}],
+        "slots": [
+            {"name": "body", "bone": "root", "attachment": "body", "blend": "normal", "color": [1.0, 1.0, 1.0, 1.0]},
+            {"name": "glow", "bone": "root", "attachment": "glow", "blend": "additive", "color": [1.0, 1.0, 1.0, 0.0]},
+        ],
+        "attachments": {"body": {"body": dict(region)}, "glow": {"glow": dict(region)}},
+        "animations": {},
+        "meta": {"kind": p["kind"], "template": "single", "source": source, "pixel_art": pixel},
+    }
+    for c in p["clips"]:
+        intensity = float(c.get("intensity", p["intensity"]))
+        rig["animations"][c["name"]] = _clips2d.clip(c["name"], h, intensity, c.get("duration"), c.get("loop"))
+    return rig, part
+
+
+def preview(rig: dict, part: Image.Image, out: Path) -> int:
+    """preview.webp: every clip once, one after another; returns the frames."""
+    w, h = rig["size"]
+    size, origin = (2 * w, round(2.5 * h)), (w, round(1.5 * h))
+    frames, durations = [], []
+    for name, an in rig["animations"].items():
+        n = max(1, round(an["duration"] * PREVIEW_FPS))
+        for k in range(n):
+            if len(frames) >= PREVIEW_MOST:
+                break
+            pictures = {"parts/body.png": part}
+            nearest = rig["meta"].get("pixel_art", False)
+            frames.append(_rig2d.render(rig, pictures, name, k / PREVIEW_FPS, size, origin, nearest))
+            durations.append(round(1000 / PREVIEW_FPS))
+    frames[0].save(out / "preview.webp", save_all=True, append_images=frames[1:], duration=durations, loop=0)
+    return len(frames)
+
+
+def run(op, in_dir, out_dir, params):
+    if op not in ("run", "generate"):
+        raise StepError("bad_params", f"unknown op {op!r} (run)")
+    if not in_dir:
+        raise StepError("missing_input", "rig2d needs a version with a picture")
+    p, out = _params(params), Path(out_dir)
+    picture, pixel, source = _picture(Path(in_dir), p.get("key"))
+    progress(0.2, f"rig: {p['kind']}, clips {', '.join(c['name'] for c in p['clips'])}")
+    rig, part = build(picture, pixel, p, source)
+    if errors := _rig2d.validate(rig):
+        raise StepError("failed", f"the rig does not hold: {errors}")
+    (out / "parts").mkdir(parents=True, exist_ok=True)
+    part.save(out / "parts" / "body.png")
+    (out / "rig2d.json").write_text(json.dumps(rig, indent=1), encoding="utf-8")
+    progress(0.5, "preview")
+    frames = preview(rig, part, out)
+    report = {
+        "bones": len(rig["bones"]),
+        "slots": len(rig["slots"]),
+        "parts": 1,
+        "size": rig["size"],
+        "clips": {n: {"duration": a["duration"], "loop": a["loop"]} for n, a in rig["animations"].items()},
+        "preview_frames": frames,
+    }
+    (out / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
+    outputs = {"rig": "rig2d.json", "part_body": "parts/body.png", "preview": "preview.webp", "report": "report.json"}
+    return {"outputs": outputs, "metrics": report}
+
+
+if __name__ == "__main__":
+    main(run)

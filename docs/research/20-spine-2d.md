@@ -1,6 +1,7 @@
 # 20. Spine 2D skeletal animation for slot games: research and roadmap
 
-Status: proposal, 2026-11-27, nothing built. In scope since the owner's revision of research 15 §5.7 (2026-11-27):
+Status: proposal, 2026-11-27. SP1 built 2026-12-03 (branch `sp1-rig2d`, not run yet: IMPLEMENTATION "The 2D
+track"), its decisions in §10. In scope since the owner's revision of research 15 §5.7 (2026-11-27):
 skeletal animation of Effigy's own 2D assets is in, video-model animation stays out (§2). The milestones are named
 **SP0–SP7** here and get their M numbers when each one starts (M72 is taken by the Blender unwrapper, M73–M77 by
 research 19's low-VRAM plan).

@@ -37,6 +37,7 @@ LIGHT = {
     "import_motion",
     "pixelize",  # M51: numpy and Pillow
     "sprites",  # M52: Blender on the CPU (Workbench), no model
+    "rig2d",  # research 20 SP1: numpy and Pillow
     "parts:rename",  # a step, or step:op
     "transform",  # numpy on the CPU: a still model turned, scaled and placed
     "textures:import",

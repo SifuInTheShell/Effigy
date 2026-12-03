@@ -1,0 +1,152 @@
+"""Research 20 SP1: the rig2d model (steps/_rig2d.py: checks, sampler, world transforms, preview), the slot clips
+(steps/_clips2d.py), the rig2d step, and the Spine (steps/_spine.py) and Godot (steps/_godot2d.py) exports."""
+
+import json
+import re
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from steps import _clips2d, _godot2d, _rig2d, _spine, export, rig2d
+from steps._common import StepError
+
+
+def _picture(root, name="010_concepts", step="concepts", size=(40, 60)):
+    """A version holding a cut-out: a red block with a white middle pixel, a clear margin round it."""
+    d = root / name
+    d.mkdir(parents=True)
+    a = np.zeros((size[1] + 20, size[0] + 20, 4), np.uint8)
+    a[10:-10, 10:-10] = (200, 30, 30, 255)
+    a[10 + size[1] // 2, 10 + size[0] // 2] = (255, 255, 255, 255)
+    Image.fromarray(a, "RGBA").save(d / "image.png")
+    meta = {"version": name, "asset_id": "cherry", "step": step, "licenses": [], "outputs": {"image": "image.png"}}
+    (d / "meta.json").write_text(json.dumps(meta))
+    return d
+
+
+def test_curves_and_values():
+    keys = [{"time": 0, "value": 0.0, "curve": "linear"}, {"time": 1, "value": 10.0}]
+    assert _rig2d.value_at(keys, -1) == 0 and _rig2d.value_at(keys, 0.25) == 2.5 and _rig2d.value_at(keys, 5) == 10
+    keys[0]["curve"] = "stepped"
+    assert _rig2d.value_at(keys, 0.99) == 0.0
+    keys[0]["curve"] = [0.42, 0.0, 0.58, 1.0]  # ease in-out: slow, then fast, symmetric
+    assert _rig2d.value_at(keys, 0.1) < 1.0 and abs(_rig2d.value_at(keys, 0.5) - 5) < 1e-6
+    pair = [{"time": 0, "value": [1.0, 2.0]}, {"time": 2, "value": [3.0, 6.0]}]
+    assert _rig2d.value_at(pair, 1) == [2.0, 4.0]
+    for s in (0, 0.3, 1):
+        assert abs(_rig2d.bezier([0.0, 0.0, 1.0, 1.0], s) - s) < 1e-9  # the straight one
+
+
+def test_world_transforms_compose_parent_first():
+    rig = {"rig2d": 1, "bones": [{"name": "root", "parent": None, "rotation": 90}, {"name": "arm", "parent": "root", "x": 10}]}
+    w = _rig2d.world(rig, _rig2d.local_pose(rig, None, 0))
+    arm = w["arm"]
+    assert abs(arm[4]) < 1e-9 and abs(arm[5] - 10) < 1e-9  # (10, 0) turned a quarter left: (0, 10)
+
+
+def test_validate_names_what_is_wrong():
+    good = rig2d.build(Image.new("RGBA", (8, 8), (9, 9, 9, 255)), False, rig2d._params({}), "x")[0]
+    assert _rig2d.validate(good) == []
+    bad = json.loads(json.dumps(good))
+    bad["bones"].append({"name": "hand", "parent": "arm"})
+    bad["slots"][0]["blend"] = "glow"
+    bad["animations"]["idle"]["bones"]["root"]["scale"].reverse()
+    errors = " | ".join(_rig2d.validate(bad))
+    assert "parent 'arm' must come before" in errors and "blend one of" in errors and "time order" in errors
+
+
+def test_clips_loop_closed_and_lengths():
+    idle = _clips2d.clip("idle", 100)
+    keys = idle["bones"]["root"]["scale"]
+    assert idle["loop"] and idle["duration"] == 2.0 and keys[0]["value"] == keys[-1]["value"]
+    land, win = _clips2d.clip("land", 100, 1.0), _clips2d.clip("win", 100, 0.5, duration=1.5)
+    assert (land["duration"], land["loop"]) == (0.4, False) and land["bones"]["root"]["translate"][0]["value"] == [0.0, 50.0]
+    glow = win["slots"]["glow"]["color"]
+    assert win["duration"] == 1.5 and glow[0]["value"][3] == 0 and glow[-1]["value"][3] == 0 and glow[1]["value"][3] > 0
+
+
+def test_step_writes_the_rig_the_part_and_a_preview(tmp_path):
+    src, out = _picture(tmp_path), tmp_path / "020_rig2d"
+    out.mkdir()
+    r = rig2d.run("run", str(src), str(out), {"size": 120, "clips": ["idle", {"name": "win", "intensity": 1}]})
+    assert r["outputs"] == {"rig": "rig2d.json", "part_body": "parts/body.png", "preview": "preview.webp", "report": "report.json"}
+    rig = json.loads((out / "rig2d.json").read_text())
+    assert _rig2d.validate(rig) == [] and rig["size"] == [80, 120]  # trimmed to 40 x 60, scaled to 120 tall
+    assert list(rig["animations"]) == ["idle", "win"] and [s["blend"] for s in rig["slots"]] == ["normal", "additive"]
+    preview = Image.open(out / "preview.webp")
+    assert preview.n_frames == r["metrics"]["preview_frames"] == 30 + 15  # 2 s and 1 s at 15 fps
+    pixel = tmp_path / "p"
+    src = _picture(pixel, "010_pixelize", "pixelize", (10, 15))
+    (pixel / "020").mkdir()
+    rig2d.run("run", str(src), str(pixel / "020"), {"size": 64})
+    assert Image.open(pixel / "020" / "parts" / "body.png").size == (40, 60)  # whole numbers: 4 x
+    for bad in ({"kind": "character"}, {"clips": ["dance"]}, {"clips": []}, {"intensity": 2}, {"size": 8}):
+        with pytest.raises(StepError) as e:
+            rig2d.run("run", str(src), str(pixel / "020"), bad)
+        assert e.value.code == "bad_params"
+
+
+def test_the_preview_draws_the_part_where_the_rig_puts_it():
+    part = Image.new("RGBA", (20, 10), (0, 0, 255, 255))
+    rig = rig2d.build(part, False, rig2d._params({"size": 0}), "x")[0]
+    frame = np.asarray(_rig2d.render(rig, {"parts/body.png": part}, None, 0, (100, 100), (50, 50)))
+    assert tuple(frame[50, 50]) == (0, 0, 255, 255) and frame[50, 65, 3] == 0  # the middle, and past its right edge
+    assert frame[50, 42, 3] == 255 and frame[50, 37, 3] == 0  # 20 wide round x 50
+
+
+def test_spine_json_and_atlas():
+    rig = rig2d.build(Image.new("RGBA", (30, 40), (1, 2, 3, 255)), False, rig2d._params({"size": 0}), "x")[0]
+    sk = _spine.skeleton(rig)
+    assert sk["skeleton"]["spine"] == "4.2.00" and sk["skeleton"]["width"] == 30 and sk["skeleton"]["y"] == -20
+    assert sk["bones"] == [{"name": "root"}]
+    assert sk["slots"][1] == {"name": "glow", "bone": "root", "attachment": "glow", "color": "ffffff00", "blend": "additive"}
+    assert sk["skins"][0]["attachments"]["glow"]["glow"] == {"x": 0, "y": 0, "width": 30, "height": 40, "path": "body"}
+    scale = sk["animations"]["idle"]["bones"]["root"]["scale"]
+    assert scale[0]["time"] == 0 and scale[0]["x"] == 1 and len(scale[0]["curve"]) == 8  # x and y, 4 handles each
+    assert scale[0]["curve"][:2] == [0.42, 1.0]  # the handle in absolute time (0.42 of 1 s) and value
+    assert "curve" not in scale[-1]
+    assert sk["animations"]["win"]["slots"]["glow"]["rgba"][0]["color"] == "ffffff00"
+    text = _spine.atlas([("cherry.png", (64, 64))], [("body", 0, 2, 2, 30, 40)])
+    assert text == "cherry.png\nsize: 64, 64\nfilter: Linear, Linear\nbody\nbounds: 2, 2, 30, 40\n"
+
+
+def test_godot_scene_bakes_every_clip():
+    rig = rig2d.build(Image.new("RGBA", (30, 40), (1, 2, 3, 255)), False, rig2d._params({"size": 0}), "x")[0]
+    tscn = _godot2d.scene(rig, "cherry", "cherry.png", {"parts/body.png": (2, 2, 30, 40)})
+    assert '[node name="Skeleton2D" type="Skeleton2D" parent="."]' in tscn
+    assert '[node name="root" type="Bone2D" parent="Skeleton2D"]' in tscn
+    assert '[node name="glow" type="Sprite2D" parent="Skeleton2D/root"]' in tscn and "blend_mode = 1" in tscn
+    assert "region = Rect2(2, 2, 30, 40)" in tscn and 'autoplay = &"idle"' in tscn
+    idle = tscn.split('id="Animation_idle"]')[1].split("[sub_resource")[0]
+    assert "loop_mode = 1" in idle and 'NodePath("Skeleton2D/root:scale")' in idle
+    times = re.search(r'"times": PackedFloat32Array\(([^)]*)\)', idle).group(1).split(", ")
+    assert len(times) == 61 and times[-1] == "2"  # 2 s at 30 fps, both ends
+    win = tscn.split('id="Animation_win"]')[1].split("[sub_resource")[0]
+    assert 'NodePath("Skeleton2D/root:position")' in win and 'NodePath("Skeleton2D/root/glow:modulate")' in win
+    moves = win.split('root:position")')[1]
+    assert re.search(r'"values": \[Vector2\(0, 0\), Vector2\(0, -', moves)  # at rest, then up (y down: negative)
+
+
+def test_export_spine_and_godot_skeleton2d(tmp_path):
+    src = _picture(tmp_path / "a")
+    rigged = tmp_path / "a" / "020_rig2d"
+    rigged.mkdir()
+    r = rig2d.run("run", str(src), str(rigged), {"size": 64})
+    meta = {"version": "020_rig2d", "asset_id": "cherry", "step": "rig2d", "licenses": [], "outputs": r["outputs"]}
+    (rigged / "meta.json").write_text(json.dumps(meta))
+    out = tmp_path / "out"
+    out.mkdir()
+    files = export.run("run", str(rigged), str(out), {"profile": "spine"})["outputs"]
+    spine = out / "spine"
+    assert {"cherry.json", "cherry.atlas", "cherry.png", "images/body.png", "README.txt"} <= set(files)
+    assert json.loads((spine / "cherry.json").read_text())["skeleton"]["spine"] == "4.2.00"
+    assert (spine / "cherry.atlas").read_text().startswith("cherry.png\nsize: ")
+    out2 = tmp_path / "out2"
+    out2.mkdir()
+    files = export.run("run", str(rigged), str(out2), {"profile": "godot-skeleton2d"})["outputs"]
+    assert {"cherry.tscn", "cherry.png", "README.txt"} <= set(files)
+    for version, profile in ((rigged, "godot-2d"), (src, "spine")):
+        with pytest.raises(StepError) as e:
+            export.run("run", str(version), str(tmp_path / f"x{profile}"), {"profile": profile})
+        assert e.value.code == "missing_input"

@@ -322,3 +322,9 @@ owner remove it). The result lists the absolute paths. Export the **checked** ve
   several 2D assets (one version each) into shared pages, each frame trimmed, with a Godot SpriteFrames per asset
   and a json for other engines, in a new `<to_folder>/<name>_atlas/`. Use it for a level's props or a cast of
   characters; the per-asset `export` stays for one sprite with its scene.
+- Skeletal clips (research 20 SP1): `run_step(asset, <a picture version>, "rig2d", {"clips": ["idle", "land",
+  "win"], "intensity": 0.5, "size": 256})` makes a rig: one bone for the picture, keyframed clips on it, an additive
+  glow for the win's flash (`look` plays its preview.webp). `export(asset, <rig2d version>, "spine")` writes Spine
+  4.2 JSON + atlas (straight alpha) + images/ for the editor's Import Data; `"godot-skeleton2d"` a Skeleton2D scene
+  with an AnimationPlayer. Clips: idle 2 s looping, land 0.4 s, win 1 s, each `{"name", "intensity", "duration",
+  "loop"}` to change it.

@@ -695,6 +695,48 @@ const isLayerable = (v: Meta) =>
 export const redrawable = (v: Meta) => isLayerable(v) || v.step === "redraw";
 
 /** M71: which tools the 2D strip offers for a version (the same rules Actions2D had for its sections), and the one it asks for first. */
+const CLIPS_2D: [string, string][] = [
+  ["idle", "Idle: breathes, loops"],
+  ["land", "Land: drops in and squashes"],
+  ["win", "Win: hops, pulses and flashes"],
+];
+
+/** Research 20 SP1: a symbol's skeletal rig and clips from this picture (steps/rig2d.py). */
+function SkeletalForm(props: { asset: string; version: Meta; picked: string; chain: Chain }) {
+  const [busy, run] = useBusy();
+  const [clips, setClips] = useState<string[]>(CLIPS_2D.map(([id]) => id));
+  const [intensity, setIntensity] = useState(0.5);
+  const [size, setSize] = useState(256);
+  const key = /^image_\d+$/.test(props.picked) ? { key: props.picked } : {};
+  const toggle = (id: string, on: boolean) => setClips((c) => CLIPS_2D.map(([x]) => x).filter((x) => (x === id ? on : c.includes(x))));
+  return (
+    <section className="stack" id="skeletal">
+      <h3>Skeletal clips</h3>
+      <p className="muted">One bone for the whole picture and keyframed clips on it, as slot symbols move; Finish exports it for Spine or Godot.</p>
+      <fieldset>
+        <legend>Clips</legend>
+        {CLIPS_2D.map(([id, text]) => (
+          <label key={id} className="choice">
+            <input type="checkbox" checked={clips.includes(id)} onChange={(e) => toggle(id, e.target.checked)} />
+            <span>{text}</span>
+          </label>
+        ))}
+      </fieldset>
+      <label>
+        Strength {intensity.toFixed(1)}
+        <input type="range" min={0.1} max={1} step={0.1} value={intensity} onChange={(e) => setIntensity(Number(e.target.value))} />
+      </label>
+      <label>
+        Size (px, the longer side)
+        <input type="number" min={16} max={2048} value={size} onChange={(e) => setSize(Number(e.target.value))} />
+      </label>
+      <button disabled={busy || !clips.length || !(size >= 16 && size <= 2048)} onClick={() => run(() => props.chain(props.asset, props.version.version, [["rig2d", { clips, intensity, size, ...key }]]))}>
+        Make the rig
+      </button>
+    </section>
+  );
+}
+
 export function tools2D(versions: Meta[], v: Meta, editor: boolean, kind?: string): { on: Record<string, boolean>; rec: string } {
   const parent = versions.find((x) => x.version === v.parent);
   const brief = v.step === "brief" || parent?.step === "brief";
@@ -712,12 +754,13 @@ export function tools2D(versions: Meta[], v: Meta, editor: boolean, kind?: strin
     animate,
     layers: layerable || v.step === "depth" || (v.step === "layers" && !!parent),
     editor: editor && (v.step === "pixelize" || v.step === "sprites"),
+    skeletal: !!v.outputs.image && !v.outputs.tile && !["layers", "depth", "rig2d"].includes(v.step), // research 20 SP1
     finish2d: is2D(v) || v.step === "validate" || v.step === "export",
   };
   const rec =
     v.step === "brief"
       ? "pictures"
-      : ["validate", "export", "layers", "sprites"].includes(v.step) || v.outputs.tile
+      : ["validate", "export", "layers", "sprites", "rig2d"].includes(v.step) || v.outputs.tile
         ? "finish2d"
         : v.step === "depth" || (layerable && stage)
           ? "layers"
@@ -813,6 +856,17 @@ export function Actions2D(props: {
           <h3>Pixel art</h3>
           <PixelInfo asset={props.asset} version={v} />
         </section>
+      )}
+      {v.step === "rig2d" && (
+        <section className="stack">
+          <h3>Skeletal rig</h3>
+          <p className="muted">
+            {`${Object.keys((v.metrics?.clips as Record<string, unknown>) ?? {}).join(", ")} on ${v.metrics?.bones ?? 1} bone(s). Export it for Spine or Godot in Finish.`}
+          </p>
+        </section>
+      )}
+      {show("skeletal") && !!v.outputs.image && !v.outputs.tile && !["layers", "depth", "rig2d"].includes(v.step) && (
+        <SkeletalForm asset={props.asset} version={v} picked={props.picked} chain={props.chain} />
       )}
       {show("animate") && animate && <AnimateIt {...props} primary={v.step === "pixelize"} />}
       {show("editor") && props.onEdit && (v.step === "pixelize" || v.step === "sprites") && (

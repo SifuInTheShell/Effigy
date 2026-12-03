@@ -11,6 +11,9 @@ A 2D version (a sprite sheet: pixelize, sprites; research 15 §5.8, M53) takes t
 - unreal-2d: <name>.png + <name>.paper2dsprites (Paper2D's sprite sheet: one sprite per frame named
   <animation>_<NN>, the pivot at the feet), README.txt; a tile: <name>.png + README.txt (its Tile Set is made in
   the editor).
+- spine, godot-skeleton2d (research 20 SP1): a rig2d version: <name>.json (Spine 4.2) + <name>.atlas + the
+  page(s) + images/ (the parts, for the editor's Import Data) + README.txt; or <name>.tscn (a Skeleton2D, the
+  parts on their bones, an AnimationPlayer with every clip baked at 30 fps) + the page(s) + README.txt.
 - 2D collision (research 21's 2D-2; on by default for one frame, a prop, off for an animation unless
   "collision": true): the outline of every frame's opaque pixels, simplified to a pixel. godot-2d: the scene's root
   is a StaticBody2D holding the sprite and a CollisionPolygon2D; unreal-2d: <name>.collision.json (pixels from
@@ -61,7 +64,8 @@ BLENDER = {  # blender_ops/export.py formats
     "godot": [{"kind": "glb"}],
     "web": [{"kind": "usdz"}],
 }
-PROFILES_2D = ["godot-2d", "unreal-2d"]
+PROFILES_2D = ["godot-2d", "unreal-2d", "spine", "godot-skeleton2d"]
+RIG_PROFILES = {"spine", "godot-skeleton2d"}  # research 20 SP1: a rig2d version's
 PROFILES = [*BLENDER, "print", "obj", *PROFILES_2D, "textures"]
 LODS = {"unity", "unreal"}
 COLLISION = {
@@ -293,6 +297,45 @@ def write_3mf(path: Path, objects: list[tuple[str, np.ndarray, np.ndarray]]) -> 
         )
 
 
+def rig_profile(src: Path, outs: dict, out: Path, name: str, profile: str) -> list[str]:
+    """Research 20 SP1: a rig2d version for Spine (4.2's JSON and atlas) or Godot (a Skeleton2D scene); its parts
+    packed into atlas pages (steps/_atlas.py) with a wide bleed (Spine scales them at run time)."""
+    from steps import _atlas, _godot2d, _rig2d, _spine
+
+    rig = json.loads((src / outs["rig"]).read_text(encoding="utf-8"))
+    if errors := _rig2d.validate(rig):
+        raise StepError("failed", f"{outs['rig']} does not hold: {errors}")
+    images = sorted({a["image"] for atts in rig["attachments"].values() for a in atts.values()})
+    pictures = [Image.open(src / i).convert("RGBA") for i in images]
+    pages, places = _atlas.pack(pictures, 2048, bleed=2, gap=2)
+    files = [f"{name}.png" if len(pages) == 1 else f"{name}_{k}.png" for k in range(len(pages))]
+    for f, page in zip(files, pages, strict=True):
+        page.save(out / f)
+    if profile == "spine":
+        (out / f"{name}.json").write_text(json.dumps(_spine.skeleton(rig), indent=1), encoding="utf-8")
+        sizes = [(f, page.size) for f, page in zip(files, pages, strict=True)]
+        regions = [
+            (_spine.region(i), p, x, y, pic.width, pic.height)
+            for i, pic, (p, x, y) in zip(images, pictures, places, strict=True)
+        ]
+        (out / f"{name}.atlas").write_text(_spine.atlas(sizes, regions), encoding="utf-8")
+        (out / "images").mkdir()
+        for i, pic in zip(images, pictures, strict=True):
+            pic.save(out / "images" / f"{_spine.region(i)}.png")
+        parts = [f"images/{_spine.region(i)}.png" for i in images]
+        text = _engine2d.SPINE_README.format(name=name, clips=", ".join(rig["animations"]))
+        files = [f"{name}.json", f"{name}.atlas", *files, *parts]
+    else:
+        if len(pages) > 1:
+            raise StepError("failed", "the parts need more than one 2048 px page: not yet for Godot")
+        rects = {i: (x, y, pic.width, pic.height) for i, pic, (_, x, y) in zip(images, pictures, places, strict=True)}
+        (out / f"{name}.tscn").write_text(_godot2d.scene(rig, name, files[0], rects), encoding="utf-8")
+        text = _engine2d.GODOT_SKELETON_README.format(name=name, clips=", ".join(rig["animations"]))
+        files = [f"{name}.tscn", *files]
+    (out / "README.txt").write_text(text, encoding="utf-8")
+    return [*files, "README.txt"]
+
+
 def sheet_profile(
     src: Path, outs: dict, out: Path, name: str, profile: str, collision: bool | None = None
 ) -> list[str]:
@@ -394,8 +437,13 @@ def run(op, in_dir, out_dir, params):
         maps, manifest = tx.load_set(Path(in_dir), int(params.get("material", 0)))
         out = Path(out_dir) / profile
         files = list(dict.fromkeys(tx.write_set(out, maps, manifest).values()))
-    elif profile in PROFILES_2D:  # a sprite sheet (M53)
-        if not ("sheet" in outs and "data" in outs or "tile" in outs or "layers" in outs):
+    elif profile in PROFILES_2D:  # a sprite sheet (M53), a rig (research 20 SP1)
+        if (profile in RIG_PROFILES) != ("rig" in outs):
+            raise StepError(
+                "missing_input",
+                f"{meta['version']}: spine and godot-skeleton2d take a rig (rig2d), godot-2d and unreal-2d the rest",
+            )
+        if not ("sheet" in outs and "data" in outs or "tile" in outs or "layers" in outs or "rig" in outs):
             raise StepError(
                 "missing_input",
                 f"{meta['version']}: a 2D export needs a sprite sheet (pixel art or sprites), a tile or layers",
@@ -403,7 +451,10 @@ def run(op, in_dir, out_dir, params):
         progress(0.1, f"export {profile}")
         name, out, note = meta["asset_id"], Path(out_dir) / profile, ""
         out.mkdir(parents=True, exist_ok=True)
-        files = sheet_profile(Path(in_dir), outs, out, name, profile, params.get("collision"))
+        if "rig" in outs:
+            files = rig_profile(Path(in_dir), outs, out, name, profile)
+        else:
+            files = sheet_profile(Path(in_dir), outs, out, name, profile, params.get("collision"))
     else:
         mesh = next((f for f in outs.values() if f.endswith(".glb")), None)
         if not mesh:

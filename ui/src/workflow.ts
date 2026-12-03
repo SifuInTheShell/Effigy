@@ -74,7 +74,7 @@ export function taskOf(versions: Meta[], m: Meta, kind?: string): number {
     if (step === "pixelize") return m.params?.op === "edit" ? 3 : 1;
     if (step === "redraw") return 1;
     if (step === "layers" || step === "depth" || (step === "concepts" && m.params?.op === "tile")) return 2;
-    if (step === "sprites") return 3;
+    if (step === "sprites" || step === "rig2d") return 3;
     return 0;
   }
   if (step === "validate" || step === "export") return 5;
@@ -162,6 +162,7 @@ const STEPS: Record<string, string> = {
   import_motion: "Animation from a file",
   parts: "Parts",
   pixelize: "Pixel art",
+  rig2d: "Skeletal rig",
   redraw: "Redrawn picture",
   sprites: "Sprites",
 };
@@ -257,7 +258,22 @@ export const EXPORTS_2D: { id: string; name: string; what: string; next: string;
     next: "Enable Paper2D, import the .paper2dsprites, then select an animation's sprites and choose Create Flipbook.",
   },
 ];
-export const PROFILE_NAMES: Record<string, string> = { ...Object.fromEntries([...EXPORTS, ...EXPORTS_2D].map((e) => [e.id, e.name])), textures: "Texture set" };
+// research 20 SP1: a skeletal rig's destinations (steps/export.py's RIG_PROFILES)
+export const EXPORTS_RIG: typeof EXPORTS_2D = [
+  {
+    id: "spine",
+    name: "Spine",
+    what: "Saves the skeleton as Spine 4.2 JSON with its atlas (straight alpha) and the parts for the editor.",
+    next: "Load the .json and .atlas with your game's Spine runtime, or in Spine use Import Data to tune the clips.",
+  },
+  {
+    id: "godot-skeleton2d",
+    name: "Godot Skeleton2D",
+    what: "Saves a scene with a Skeleton2D, the parts on their bones and an AnimationPlayer with every clip.",
+    next: "Copy the folder into your Godot project and drop the .tscn into a scene; the looping clip plays on its own.",
+  },
+];
+export const PROFILE_NAMES: Record<string, string> = { ...Object.fromEntries([...EXPORTS, ...EXPORTS_2D, ...EXPORTS_RIG].map((e) => [e.id, e.name])), textures: "Texture set" };
 
 // concepts' gate names (steps/_image.py) in words; hard gates reject, the others only rank
 export const GATES: Record<string, string> = {
@@ -407,6 +423,7 @@ export const TOOLS: Tool[] = [
   { id: "animate", label: "Animate it", task: "animate", kind: "2d", what: "Make a 3D character from this picture, to animate and draw back as sprites.", needs: "a still picture of a character", ok: d2("animate") },
   { id: "layers", label: "Layers", task: "parts", kind: "2d", what: "Split the picture into parallax layers, far to near.", needs: "a picture", ok: d2("layers") },
   { id: "tile", label: "Tiles", task: "parts", kind: "2d", what: "A seamless tile from a description.", needs: "a description", ok: d2("tile") },
+  { id: "skeletal", label: "Skeletal clips", task: "animate", kind: "2d", what: "Bones and keyframed clips for this picture (idle, land, win), for Spine or Godot's Skeleton2D.", needs: "a single picture", ok: d2("skeletal") },
   { id: "editor", label: "Edit the pixels", task: "animate", kind: "2d", what: "Draw on the frames in whole pixels with the version's colours.", needs: "pixel art or sprites", ok: d2("editor") },
   { id: "finish2d", label: "Check and export", task: "finish", kind: "2d", what: "Check the sprites, a tile or the layers, then save them for your game engine.", needs: "pixel art, layers or a tile", ok: d2("finish2d") },
 ];

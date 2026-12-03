@@ -280,6 +280,24 @@ and Compression to UserInterface2D. Right-click it, Sprite Actions, Create Tile 
 Create Tile Map from the tile set and paint: the tile repeats with no visible edge.
 """
 
+# research 20 SP1: a rig's exports
+SPINE_README = """{name}: a skeletal 2D asset for Spine 4.2 (Effigy's spine export)
+
+{name}.json is the skeleton in Spine's JSON format (4.2), {name}.atlas and its page(s) the packed parts (straight
+alpha, not premultiplied: set your runtime's premultipliedAlpha off, or tick "Premultiply alpha" when you pack
+again in Spine). Your game's Spine runtime loads the two. In the Spine editor: Spine, Import Data, choose
+{name}.json (the images/ folder beside it holds the parts), then tune the clips and export as you do. The clips:
+{clips}. Spine keeps no loop flag in the data: play idle looping, the others once.
+"""
+
+GODOT_SKELETON_README = """{name}: a skeletal 2D asset for Godot 4 (Effigy's godot-skeleton2d export)
+
+Copy this folder into your project and add {name}.tscn to a scene: a Skeleton2D whose Bone2Ds carry the parts
+(Sprite2Ds on the atlas page), and an AnimationPlayer with the clips: {clips} (the looping one plays on its own).
+Each clip is baked at 30 frames a second from Effigy's own sampler, so it moves as the preview and the Spine export
+do. Godot has no screen blend: a screen slot draws additive.
+"""
+
 # research 21's 2D-2: what a README adds when the export traced a collision outline
 GODOT_COLLISION = """
 {name}.tscn's root is a StaticBody2D holding the sprite and a CollisionPolygon2D traced from it ({n} points): it
