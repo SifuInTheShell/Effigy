@@ -308,11 +308,9 @@ def rig_profile(src: Path, outs: dict, out: Path, name: str, profile: str) -> li
     rig = json.loads((src / outs["rig"]).read_text(encoding="utf-8"))
     if errors := _rig2d.validate(rig):
         raise StepError("failed", f"{outs['rig']} does not hold: {errors}")
-    images = sorted({a["image"] for atts in rig["attachments"].values() for a in atts.values() if "image" in a})
+    images = _rig2d.images(rig)  # a sequence's every frame too
     pictures = [Image.open(src / i).convert("RGBA") for i in images]
-    # 2048 px pages (research 20 §10); 4096 when a part does not fit one (a 2048 px wide background layer)
-    page = 2048 if all(max(pic.size) + 8 <= 2048 for pic in pictures) else 4096
-    pages, places = _atlas.pack(pictures, page, bleed=2, gap=2)
+    pages, places = _atlas.pack(pictures, _atlas.page_for(pictures), bleed=2, gap=2)
     files = [f"{name}.png" if len(pages) == 1 else f"{name}_{k}.png" for k in range(len(pages))]
     for f, page in zip(files, pages, strict=True):
         page.save(out / f)
@@ -336,7 +334,7 @@ def rig_profile(src: Path, outs: dict, out: Path, name: str, profile: str) -> li
         text = _engine2d.GODOT_SKELETON_README.format(name=name, clips=", ".join(rig["animations"]))
         files = [f"{name}.tscn", *files]
     cues = sorted({e["name"] for a in rig["animations"].values() for e in a.get("events", [])})
-    beside = [c for c in ("rays", "pulse") if c in rig["animations"]]
+    beside = [c for c in ("rays", "pulse", "sparkle") if c in rig["animations"]]
     spine = profile == "spine"
     if cues:
         text += (_engine2d.SPINE_EVENTS if spine else _engine2d.GODOT_EVENTS).format(events=", ".join(cues), name=name)

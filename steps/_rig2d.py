@@ -10,7 +10,11 @@ The model (`"rig2d": 1`; y up, pixels, the origin at the asset's anchor):
 - `attachments`: {slot: {name: {"type": "region", "image": a path in the version, "width", "height", "x", "y",
   "rotation"}}}: the picture's middle at (x, y) in its bone's frame; or (SP2's shine) {"type": "clipping",
   "vertices": [[x, y], ...] (a polygon in its bone's frame), "end": a later slot}: the slots after it, through
-  `end`, are drawn only inside the polygon (Spine's clipping attachment).
+  `end`, are drawn only inside the polygon (Spine's clipping attachment). A region may carry a `sequence` (SP4's
+  part 2, Spine 4.1+'s sequence attachment): {"frames": [paths], "fps", "mode": loop | once | pingpong, "start"}, its
+  pictures played in turn in every clip from the clip's start (frame `start` first; Spine 4.2's SequenceTimeline),
+  the first frame its `image` and the setup pose's; the frames named `<name>00`, `<name>01`, ... (Spine finds
+  them by that name and the number).
 - `animations`: {name: {"duration", "loop", "bones": {bone: {"rotate" | "translate" | "scale": keys}}, "slots":
   {slot: {"color": keys}}}}. A key is {"time", "value", "curve"}: `value` a number (rotate: degrees added to the
   setup rotation), [x, y] (translate: added to the setup place; scale: multiplying the setup scale) or [r, g, b, a]
@@ -24,6 +28,7 @@ The model (`"rig2d": 1`; y up, pixels, the origin at the asset's anchor):
 import math
 
 BLENDS = ("normal", "additive", "multiply", "screen")
+MODES = ("loop", "once", "pingpong")  # a sequence's (Spine's SequenceMode names)
 TIMELINES = {"rotate": 1, "translate": 2, "scale": 2}
 
 
@@ -61,6 +66,9 @@ def validate(rig: dict) -> list[str]:
                 len(a.get("vertices", [])) < 3 or a.get("end") not in names[names.index(s["name"]) + 1 :]
             ):
                 errors.append(f"slot {s['name']}: a clipping polygon has 3 corners or more and ends at a later slot")
+            if "sequence" in a and not _sequence_ok(a):
+                errors.append(f"slot {s['name']}: a sequence's frames named <name>00, <name>01, ... (at most 100), the "
+                              f"first its image, fps over 0, mode one of {MODES}, start one of its frames")
     for name, a in rig.get("animations", {}).items():
         if not a.get("duration", 0) > 0:
             errors.append(f"animation {name}: a duration over 0")
@@ -82,6 +90,50 @@ def validate(rig: dict) -> list[str]:
                 if isinstance(c, list) and not (0 <= c[0] <= 1 and 0 <= c[2] <= 1):
                     errors.append(f"animation {name}, {owner} {timeline}: a curve's x within 0-1")
     return errors
+
+
+def _sequence_ok(a: dict) -> bool:
+    seq = a["sequence"]
+    frames = seq.get("frames") or []
+    stems = [f.rsplit("/", 1)[-1].rsplit(".", 1)[0] for f in frames]
+    return (
+        0 < len(frames) <= 100
+        and a.get("image") == frames[0]
+        and stems == [f"{stems[0][:-2]}{i:02d}" for i in range(len(frames))]
+        and seq.get("fps", 0) > 0
+        and seq.get("mode", "loop") in MODES
+        and isinstance(seq.get("start", 0), int)
+        and 0 <= seq.get("start", 0) < len(frames)
+    )
+
+
+def images(rig: dict) -> list[str]:
+    """Every picture the rig draws, sorted: its regions' and their sequences' frames."""
+    out: set[str] = set()
+    for atts in rig.get("attachments", {}).values():
+        for a in atts.values():
+            out |= set(a.get("sequence", {}).get("frames", [])) | ({a["image"]} if "image" in a else set())
+    return sorted(out)
+
+
+def frame(seq: dict, animation: str | None, t: float) -> int:
+    """A sequence's frame at time `t` of a clip, as Spine 4.2's SequenceTimeline counts it (`start` plus the frames
+    elapsed, then wrapped by the mode); the setup pose (no clip) shows the first."""
+    if animation is None:
+        return 0
+    n, i = len(seq["frames"]), seq.get("start", 0) + int(t * seq["fps"] + 0.0001)
+    if seq.get("mode", "loop") == "once":
+        return min(n - 1, i)
+    if seq["mode"] == "pingpong":
+        m = 2 * n - 2
+        i = 0 if m == 0 else i % m
+        return m - i if i >= n else i
+    return i % n
+
+
+def image_at(a: dict, animation: str | None, t: float) -> str:
+    """The picture a region shows at time `t` of a clip: its sequence's frame, or its image."""
+    return a["sequence"]["frames"][frame(a["sequence"], animation, t)] if "sequence" in a else a["image"]
 
 
 def bezier(c: list[float], s: float) -> float:
@@ -194,11 +246,11 @@ def render(
             ImageDraw.Draw(mask).polygon(corners, fill=255)
             clip, clip_end = np.asarray(mask, np.float32)[..., None] / 255, a["end"]
             continue
-        if not a or color[3] <= 0:
+        if not a or color[3] <= 0 or abs(np.linalg.det(m3(bones[s["bone"]]))) < 1e-12:  # clear, or scaled to nothing
             if s["name"] == clip_end:
                 clip = clip_end = None
             continue
-        pic = pictures[a["image"]]
+        pic = pictures[image_at(a, animation, t)]
         to_image = np.array([[z, 0, a["width"] * z / 2], [0, -z, a["height"] * z / 2], [0, 0, 1]], np.float64)
         place = m3(matrix(a.get("x", 0), a.get("y", 0), a.get("rotation", 0), 1, 1))
         t3 = to_image @ np.linalg.inv(place) @ np.linalg.inv(m3(bones[s["bone"]])) @ to_world

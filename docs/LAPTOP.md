@@ -175,18 +175,21 @@ Needs the Setup card **Texture detail** (Z-Image comes with it). No new download
 - After all five pass: tick the acceptance in IMPLEMENTATION M64 to M68, update HANDOVER §1 and §2, and move
   this file to `docs/archive/`.
 
-## 10. The 2D workflow (research 20 and 21), branch `sp4-effects`
+## 10. The 2D workflow (research 20 and 21), branch `sp4-sequences`
 
 Written on 2026-12-03 on a machine without an NVIDIA GPU and without uv, ruff or npm: the CPU tests of the 2D steps
 ran there with the system Python (numpy, Pillow, pytest; trimesh and scipy stubbed), nothing else did.
-`sp4-effects` holds every 2D branch below it, one stack from `plan-2d`: `2d-journey`, `2d-collision`, `2d-atlas`,
-`sp1-rig2d`, `2d-tileset`, `sp2-clips`, `2d-nineslice`, `sp2-shine`, `sp2-stack`, `2d-kits`, `sp3-backgrounds`. What each one built:
+`sp4-sequences` holds every 2D branch below it, one stack from `plan-2d`: `2d-journey`, `2d-collision`, `2d-atlas`,
+`sp1-rig2d`, `2d-tileset`, `sp2-clips`, `2d-nineslice`, `sp2-shine`, `sp2-stack`, `2d-kits`, `sp3-backgrounds`,
+`sp4-effects`. What each one built:
 IMPLEMENTATION "The 2D track".
 
-- [ ] `git switch sp4-effects`, `uv run ruff format .` (much of it was written without the formatter),
+- [ ] `git switch sp4-sequences`, `uv run ruff format .` (much of it was written without the formatter),
   `uv run ruff check .`; commit the formatting.
 - [ ] `uv run pytest tests/test_atlas.py tests/test_export_2d.py tests/test_tileset.py tests/test_rig2d.py
   tests/test_nineslice.py tests/test_kits.py tests/test_brief.py tests/test_mcp_server.py`, then the whole suite.
+- [ ] The Godot harness with the shine too (OpenCV is there): `EFFIGY_GODOT=<your Godot 4 binary> uv run pytest
+  tests/test_godot_rig.py` (it ran on the WSL laptop without the shine: Godot 4.8 beta 3, headless).
 - [ ] `ui/`: the build and the Playwright smoke tests (the 2D stages, the atlas, the nine-slice panel, the kit, the
   win effect).
 - [ ] A kit: New asset → A 2D picture or sprite → A set drawn alike, three icons with pixel art on: three assets in
@@ -201,4 +204,8 @@ IMPLEMENTATION "The 2D track".
   Godot: rays turn without a jump at the loop, the burst's stars fly and fade; connect the root's `rig_event` signal
   to a `print` and play win: `ding` at 0.25 s. Spine: the events under Events, on the clips' timelines; rays on
   track 1 under win on track 0.
+- [ ] Sequences: a symbol with sparkle (the twinkles out of step), and a pixel-art flame drawn as frames (Pixelize or
+  the pixel editor, 6-8 frames) → Skeletal clips: the body plays the frames while idle and win move it. Spine 4.2:
+  the sparkles and the flame are sequence attachments (Import Data finds sparkle_00..07, body_00..); Godot: the
+  frames change on time.
 - [ ] What fails goes into its milestone's note in IMPLEMENTATION "The 2D track".

@@ -932,8 +932,10 @@ const CLIPS_2D: [string, string][] = [
   ["pop", "Pop: pops in, squashes and flashes (a word or a title)"],
   ["rays", "Rays: light rays turn behind it, loops"],
   ["burst", "Burst: coins or stars fly out of it"],
+  ["sparkle", "Sparkle: twinkles over it, loops"],
 ];
-const OWN_PARTS = ["shine", "rays", "burst"]; // _clips2d.OWN_PARTS: they add parts, so not on a stack
+type Budget = { counts: Record<string, number>; limits: Record<string, number>; over: string[] }; // rig2d's report (SP4)
+const OWN_PARTS = ["shine", "rays", "burst", "sparkle"]; // _clips2d.OWN_PARTS: they add parts, so not on a stack
 const PARTICLES: [string, string][] = [
   ["coin", "Coins"],
   ["star", "Stars"],
@@ -950,7 +952,7 @@ const TEMPLATES_2D: [string, string][] = [
 // research 20 SP3: a background rig's clips (steps/_clips2d.py's BACKGROUND)
 const CLIPS_BACKGROUND: [string, string][] = [["ambient", "Ambient: a slow camera sway, near layers more than far ones, loops"]];
 // research 20 SP4: an effect's clips (steps/_clips2d.py's EFFECT), drawn without a picture
-const CLIPS_EFFECT = CLIPS_2D.filter(([id]) => id === "rays" || id === "burst");
+const CLIPS_EFFECT = CLIPS_2D.filter(([id]) => ["rays", "burst", "sparkle"].includes(id));
 
 /** Research 20 SP4: a win effect on its own (rig2d kind effect, no picture): light rays and a burst of coins or
  * stars round a symbol of `size` px, to lay behind and over any symbol in the game. `onRun` gets rig2d's params. */
@@ -1007,6 +1009,7 @@ function SkeletalForm(props: { asset: string; version: Meta; picked: string; cha
   const rigged = !!props.version.outputs.rig;
   const backdrop = !!props.version.outputs.layers || props.version.metrics?.kind === "background"; // SP3: parallax layers
   const effect = props.version.metrics?.kind === "effect"; // SP4: rays and a burst on their own
+  const frames = !rigged && !!props.version.outputs.sheet && !props.version.outputs.image; // SP4 part 2: a sequence
   const offered = backdrop ? CLIPS_BACKGROUND : effect ? CLIPS_EFFECT : CLIPS_2D;
   const [clips, setClips] = useState<string[]>(rigged ? [] : backdrop ? ["ambient"] : ["idle", "land", "win"]);
   const [template, setTemplate] = useState(rigged ? String(props.version.metrics?.template ?? "single") : "single"); // a rig: its own
@@ -1025,7 +1028,9 @@ function SkeletalForm(props: { asset: string; version: Meta; picked: string; cha
           ? "Add clips to this rig, or make it again with only these; the art and the bones stay."
           : backdrop
             ? "Each layer on its own bone, moving by its depth; Finish exports it for Spine or Godot."
-            : "One bone for the whole picture and keyframed clips on it, as slot symbols move; Finish exports it for Spine or Godot."}
+            : frames
+              ? "One bone for the whole animation, its frames playing in turn (a sequence), keyframed clips moving it; Finish exports it for Spine or Godot."
+              : "One bone for the whole picture and keyframed clips on it, as slot symbols move; Finish exports it for Spine or Godot."}
       </p>
       {!rigged && !backdrop && (
         <label>
@@ -1038,7 +1043,7 @@ function SkeletalForm(props: { asset: string; version: Meta; picked: string; cha
             }}
           >
             {TEMPLATES_2D.map(([id, text]) => (
-              <option key={id} value={id}>
+              <option key={id} value={id} disabled={id === "stack" && frames}>
                 {text}
               </option>
             ))}
@@ -1102,6 +1107,13 @@ function SkeletalForm(props: { asset: string; version: Meta; picked: string; cha
   );
 }
 
+/** Research 20: what a skeletal rig is made from: a picture, parallax layers, a sheet of frames (SP4's part 2: the
+ * body a sequence), or a rig (its clips changed). */
+function skeletal(v: Meta): boolean {
+  const frames = !!v.outputs.sheet && !!v.outputs.data && !v.outputs.image;
+  return !!v.outputs.rig || !!v.outputs.layers || ((!!v.outputs.image || frames) && !v.outputs.tile && !["layers", "depth"].includes(v.step));
+}
+
 export function tools2D(versions: Meta[], v: Meta, editor: boolean, kind?: string): { on: Record<string, boolean>; rec: string } {
   const parent = versions.find((x) => x.version === v.parent);
   const brief = v.step === "brief" || parent?.step === "brief";
@@ -1119,7 +1131,7 @@ export function tools2D(versions: Meta[], v: Meta, editor: boolean, kind?: strin
     animate,
     layers: layerable || v.step === "depth" || (v.step === "layers" && !!parent),
     editor: editor && (v.step === "pixelize" || v.step === "sprites"),
-    skeletal: !!v.outputs.rig || !!v.outputs.layers || (!!v.outputs.image && !v.outputs.tile && !["layers", "depth"].includes(v.step)), // research 20
+    skeletal: skeletal(v), // research 20
     transitions: !!v.outputs.tile, // research 21's 2D-5
     nineslice: !!v.outputs.panel || (!!(v.outputs.image || pictureKeys(v).length) && !v.outputs.tile && !["layers", "depth", "brief"].includes(v.step)), // 2D-7
     finish2d: is2D(v) || v.step === "validate" || v.step === "export",
@@ -1230,6 +1242,11 @@ export function Actions2D(props: {
           <p className="muted">
             {`${Object.keys((v.metrics?.clips as Record<string, unknown>) ?? {}).join(", ")} on ${v.metrics?.bones ?? 1} bone(s). Export it for Spine or Godot in Finish.`}
           </p>
+          {!!(v.metrics?.budget as Budget | undefined)?.over.length && (
+            <p className="warn" role="status">
+              {`Over its budget: ${(v.metrics!.budget as Budget).over.map((k) => `${k} ${(v.metrics!.budget as Budget).counts[k]} of ${(v.metrics!.budget as Budget).limits[k]}`).join(", ")}. Many on screen at once may slow a game.`}
+            </p>
+          )}
         </section>
       )}
       {v.step === "tileset" && (
@@ -1248,7 +1265,7 @@ export function Actions2D(props: {
       {show("nineslice") && (
         <NineSliceForm key={v.version} asset={props.asset} version={v} versions={props.versions} picked={props.picked} chain={props.chain} />
       )}
-      {show("skeletal") && (!!v.outputs.rig || !!v.outputs.layers || (!!v.outputs.image && !v.outputs.tile && !["layers", "depth"].includes(v.step))) && (
+      {show("skeletal") && skeletal(v) && (
         <SkeletalForm key={v.version} asset={props.asset} version={v} picked={props.picked} chain={props.chain} />
       )}
       {show("animate") && animate && <AnimateIt {...props} primary={v.step === "pixelize"} />}

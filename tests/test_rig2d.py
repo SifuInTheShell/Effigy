@@ -125,8 +125,10 @@ def test_godot_scene_bakes_every_clip():
     assert "region = Rect2(2, 2, 30, 40)" in tscn and 'autoplay = &"idle"' in tscn
     idle = tscn.split('id="Animation_idle"]')[1].split("[sub_resource")[0]
     assert "loop_mode = 1" in idle and 'NodePath("Skeleton2D/root:scale")' in idle
-    times = re.search(r'"times": PackedFloat32Array\(([^)]*)\)', idle).group(1).split(", ")
+    times = re.search(r'"times": PackedFloat32Array\(([^)]*)\)', idle.split('root:scale")')[1]).group(1).split(", ")
     assert len(times) == 61 and times[-1] == "2"  # 2 s at 30 fps, both ends
+    held = idle.split('root:position")')[1]  # win moves it: idle holds the setup place, one key
+    assert re.search(r'"times": PackedFloat32Array\(([^)]*)\)', held).group(1) == "0" and '"values": [Vector2(0, 0)]' in held
     win = tscn.split('id="Animation_win"]')[1].split("[sub_resource")[0]
     assert 'NodePath("Skeleton2D/root:position")' in win and 'NodePath("Skeleton2D/root/glow:modulate")' in win
     moves = win.split('root:position")')[1]
@@ -395,6 +397,7 @@ def test_rays_and_a_burst_add_their_parts_and_the_clips_their_cues():
     again = rig2d.build(part, False, p, "x")[0]
     assert again["animations"]["burst"] == rig["animations"]["burst"]  # seeded
     assert rig2d.events(rig) == {"win": [["ding", 0.25]], "burst": [["coin", 0]], "pop": [["whoosh", 0]]}
+    assert not np.asarray(_rig2d.render(rig, pictures, "pop", 0, (60, 60), (30, 30)))[..., 3].any()  # from nothing
     # the rays show only while their clip plays, behind the body: the body's middle stays its own colour
     clear = np.asarray(_rig2d.render(rig, pictures, None, 0, (120, 120), (60, 60)))
     lit = np.asarray(_rig2d.render(rig, pictures, "rays", 0, (120, 120), (60, 60)))  # a ray points left at 0
@@ -423,7 +426,7 @@ def test_an_effect_needs_no_picture(tmp_path):
     assert r["metrics"]["template"] == "single" and (out / "preview.webp").is_file()
     meta = {"version": "010_rig2d", "asset_id": "fx", "step": "rig2d", "licenses": [], "outputs": r["outputs"]}
     (out / "meta.json").write_text(json.dumps(meta))
-    for profile, cue, beside in (("spine", "AnimationState", "track 1"), ("godot-skeleton2d", "rig_event", "second AnimationPlayer")):
+    for profile, cue, beside in (("spine", "AnimationState", "track 1"), ("godot-skeleton2d", "rig_event", "A win effect")):
         (tmp_path / profile).mkdir()
         export.run("run", str(out), str(tmp_path / profile), {"profile": profile})
         readme = next((tmp_path / profile).rglob("README.txt")).read_text()
@@ -434,3 +437,119 @@ def test_an_effect_needs_no_picture(tmp_path):
     with pytest.raises(StepError) as e:
         rig2d.run("run", None, str(out), {})
     assert e.value.code == "missing_input"
+
+
+def test_a_sequence_counts_its_frames_as_spine_does():
+    seq = {"frames": [f"parts/f_{i:02d}.png" for i in range(4)], "fps": 10, "mode": "loop", "start": 1}
+    assert _rig2d.frame(seq, None, 5) == 0  # the setup pose: the first
+    assert [_rig2d.frame(seq, "c", t) for t in (0, 0.1, 0.25, 0.3, 0.5)] == [1, 2, 3, 0, 2]
+    seq["mode"] = "once"
+    assert [_rig2d.frame(seq, "c", t) for t in (0, 0.2, 0.9)] == [1, 3, 3]
+    seq |= {"mode": "pingpong", "start": 0}  # 0 1 2 3 2 1 0 1 ...
+    assert [_rig2d.frame(seq, "c", k / 10) for k in range(8)] == [0, 1, 2, 3, 2, 1, 0, 1]
+    a = {"type": "region", "image": seq["frames"][0], "width": 4, "height": 4, "sequence": seq}
+    rig = {"rig2d": 1, "bones": [{"name": "root", "parent": None}], "slots": [{"name": "s", "bone": "root", "attachment": "a"}]}
+    rig |= {"attachments": {"s": {"a": a}}, "animations": {}}
+    assert _rig2d.validate(rig) == [] and _rig2d.images(rig) == seq["frames"]
+    for bad in ({"frames": ["parts/f_00.png", "parts/f_02.png"]}, {"fps": 0}, {"mode": "hold"}, {"start": 4}):
+        a["sequence"] = seq | bad
+        a["image"] = a["sequence"]["frames"][0]
+        assert len(_rig2d.validate(rig)) == 1, bad
+
+
+def test_sparkles_twinkle_as_sequences_in_both_exports():
+    part = Image.new("RGBA", (40, 40), (200, 30, 30, 255))
+    p = rig2d._params({"size": 0, "clips": ["win", "sparkle"], "seed": 5})
+    rig, pictures = rig2d.build(part, False, p, "x")
+    assert _rig2d.validate(rig) == [] and [f"parts/sparkle_{i:02d}.png" for i in range(8)] == sorted(k for k in pictures if "sparkle" in k)
+    spots = [(b["x"], b["y"]) for b in rig["bones"] if b["name"].startswith("sparkle_")]
+    assert len(spots) == _clips2d.SPARKLES and all(-20 <= x <= 20 and -20 <= y <= 20 for x, y in spots)  # on the body
+    starts = [rig["attachments"][f"sparkle_{i}"]["sparkle"]["sequence"]["start"] for i in range(_clips2d.SPARKLES)]
+    assert len(set(starts)) == _clips2d.SPARKLES  # out of step
+    assert rig2d.build(part, False, p, "x")[0]["bones"] == rig["bones"]  # seeded
+    d = rig["animations"]["sparkle"]["duration"]
+    assert round(d * _clips2d.SPARKLE_FPS) == 2 * _clips2d.SPARKLE_FRAMES  # two twinkles: the loop closes
+    sk = _spine.skeleton(rig)
+    att = sk["skins"][0]["attachments"]["sparkle_2"]["sparkle"]
+    assert att["path"] == "sparkle_" and att["sequence"] == {"count": 8, "start": 0, "digits": 2}
+    key = sk["animations"]["win"]["attachments"]["default"]["sparkle_2"]["sparkle"]["sequence"]
+    assert key == [{"mode": "loop", "index": starts[2], "delay": round(1 / 12, 6)}]
+    rects = {i: (0, 0, 0, 8, 8) for i in _rig2d.images(rig)}
+    tscn = _godot2d.scene(rig, "cherry", ["cherry.png"], rects)
+    track = tscn.split('id="Animation_sparkle"]')[1].split("[sub_resource")[0]
+    assert 'path = NodePath("Skeleton2D/root/sparkle_0/sparkle_0:texture")' in track and '"update": 1,' in track
+    tex = {i: f"AtlasTexture_{k}" for k, i in enumerate(_rig2d.images(rig))}
+    first = rig["attachments"]["sparkle_0"]["sparkle"]["sequence"]
+    assert f'"values": [SubResource("{tex[first["frames"][first["start"]]]}")' in track
+    # the preview draws the twinkles (additive, over the red body) only while their clip plays, frame by frame
+    light = [np.asarray(_rig2d.render(rig, pictures, c, t, (80, 80), (40, 40)), np.int64)[..., 1].sum() for c, t in
+             ((None, 0), ("sparkle", 0), ("sparkle", 0.2))]
+    assert light[0] < light[1] != light[2]
+    slot = next(s for s in rig["slots"] if s["name"] == "sparkle_0")
+    assert _rig2d.slot_color(rig, "win", slot, 0.3)[3] == 0 < _rig2d.slot_color(rig, "sparkle", slot, 0.3)[3]
+
+
+def _sheet_version(root, frames=6, tags=({"name": "burn", "from": 1, "to": 4, "direction": "pingpong"},)):
+    """A pixelize version holding a sheet of `frames` frames: a bar growing a pixel taller each frame."""
+    from steps import _sheet
+
+    d = root / "020_pixelize"
+    d.mkdir(parents=True)
+    ims = []
+    for i in range(frames):
+        a = np.zeros((16, 12, 4), np.uint8)
+        a[16 - 6 - i :, 4:8] = (250, 140, 20, 255)
+        ims.append((f"f{i}", Image.fromarray(a, "RGBA")))
+    sheet, data = _sheet.pack(ims, list(tags), 125)
+    sheet.save(d / "sheet.png")
+    (d / "sheet.json").write_text(json.dumps(data))
+    meta = {"version": "020_pixelize", "asset_id": "flame", "step": "pixelize", "outputs": {"sheet": "sheet.png", "data": "sheet.json"}}
+    (d / "meta.json").write_text(json.dumps(meta))
+    return d
+
+
+def test_a_sheet_of_frames_becomes_a_sequence_body(tmp_path):
+    src = _sheet_version(tmp_path)
+    out = tmp_path / "030_rig2d"
+    out.mkdir()
+    r = rig2d.run("run", str(src), str(out), {"size": 0, "clips": ["idle", "win", "sparkle"]})
+    rig = json.loads((out / "rig2d.json").read_text())
+    body = rig["attachments"]["body"]["body"]
+    assert body["sequence"] == {"frames": [f"parts/body_{i:02d}.png" for i in range(4)], "fps": 8.0, "mode": "pingpong", "start": 0}
+    assert rig["attachments"]["glow"]["glow"]["sequence"] == body["sequence"] and rig["meta"]["pixel_art"]
+    assert rig["size"] == [4, 10] and Image.open(out / "parts/body_03.png").size == (4, 10)  # every frame in one box
+    assert r["metrics"]["budget"]["over"] == [] and r["metrics"]["budget"]["counts"]["pictures"] == 4 + 8
+    assert r["metrics"]["budget"]["counts"]["pages"] == 1
+    from steps import clips2d
+
+    (out / "meta.json").write_text(json.dumps({"version": "030_rig2d", "asset_id": "flame", "step": "rig2d", "licenses": [], "outputs": r["outputs"]}))
+    (tmp_path / "040_clips2d").mkdir()
+    c = clips2d.run("run", str(out), str(tmp_path / "040_clips2d"), {"clips": ["dim"], "replace": True})  # the frames stay
+    assert c["metrics"]["budget"]["counts"]["pictures"] == 4 + 8 and (tmp_path / "040_clips2d" / "parts/body_03.png").is_file()
+    (tmp_path / "spine").mkdir()
+    files = export.run("run", str(out), str(tmp_path / "spine"), {"profile": "spine"})["outputs"]
+    sk = json.loads((tmp_path / "spine" / "spine" / "flame.json").read_text())
+    assert {f"images/body_{i:02d}.png" for i in range(4)} <= set(files)  # path "body_" + 00..03: Spine's regions
+    assert sk["skins"][0]["attachments"]["body"]["body"]["sequence"] == {"count": 4, "start": 0, "digits": 2}
+    assert sk["animations"]["idle"]["attachments"]["default"]["body"]["body"]["sequence"][0]["mode"] == "pingpong"
+    for bad in ({"tag": "walk"}, {"template": "stack"}):
+        with pytest.raises(StepError):
+            rig2d.run("run", str(src), str(tmp_path / "x"), bad)
+    one = _sheet_version(tmp_path / "one", frames=1, tags=())
+    (one / "image.png").write_bytes((one / "sheet.png").read_bytes())
+    meta = json.loads((one / "meta.json").read_text())
+    meta["outputs"]["image"] = "image.png"
+    (one / "meta.json").write_text(json.dumps(meta))
+    (tmp_path / "y").mkdir()
+    rig2d.run("run", str(one), str(tmp_path / "y"), {"size": 0})  # one frame: a picture
+    assert "sequence" not in json.loads((tmp_path / "y" / "rig2d.json").read_text())["attachments"]["body"]["body"]
+
+
+def test_the_budget_counts_what_a_rig_uses():
+    part = Image.new("RGBA", (40, 40), (200, 30, 30, 255))
+    rig, pictures = rig2d.build(part, False, rig2d._params({"size": 0, "clips": ["win", "rays", "burst", "sparkle"]}), "x")
+    b = rig2d.budget(rig, pictures)
+    assert b["counts"] == {"bones": 1 + 1 + 10 + 5, "slots": 2 + 1 + 10 + 5, "pictures": 1 + 1 + 1 + 8, "corners": 0, "pages": 1}
+    assert b["over"] == [] and b["limits"] == rig2d.BUDGET["symbol"]
+    rig["bones"] += [{"name": f"extra_{i}", "parent": "root"} for i in range(10)]
+    assert rig2d.budget(rig, pictures)["over"] == ["bones"]

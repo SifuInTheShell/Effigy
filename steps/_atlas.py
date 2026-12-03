@@ -52,6 +52,12 @@ def _pow2(n: int) -> int:
     return 1 << max(0, n - 1).bit_length()
 
 
+def page_for(images: list[Image.Image], bleed: int = 2, gap: int = 2) -> int:
+    """A rig's atlas page side: 2048 px (research 20 §10), 4096 when a picture does not fit one (a 2048 px wide
+    background layer)."""
+    return 2048 if all(max(im.size) + 2 * bleed + gap <= 2048 for im in images) else 4096
+
+
 def pack(
     images: list[Image.Image], page: int = 2048, bleed: int = 1, gap: int = 1
 ) -> tuple[list[Image.Image], list[tuple[int, int, int]]]:

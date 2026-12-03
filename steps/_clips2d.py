@@ -4,7 +4,7 @@ intensity (0-1), a duration and loop. SP1: `idle`, `land`, `win`; SP2 (2026-12-0
 `shine` bone and slot, `steps/rig2d.py` adds them with the clip); SP4 (2026-12-03): `pulse` (the glow breathing),
 `pop` (a text pop), `rays` (light rays turning behind it) and `burst` (coins or stars flying out), the last two
 with parts of their own. Names and default lengths: research 20 §10 (decided 2026-12-03; `shine`, `pulse`, `pop`,
-`rays`, `burst` ours). Clips carry `events`, the sound cues research 20 §SP4 names: `land` on landing, `ding` on
+`rays`, `burst` ours); SP4's part 2: `sparkle` (twinkles over it, each a sequence attachment: frames played in turn). Clips carry `events`, the sound cues research 20 §SP4 names: `land` on landing, `ding` on
 a win's flash, `whoosh` on a transform or a pop, `coin` as a burst leaves. A looping clip ends where it begins. The template moves the anchor
 (`steps/rig2d.py`): a `pendulum` hangs from it, so its idle sways round it instead of breathing; a `stack`
 (letters, cards) plays each clip on every piece, one after another (`staggered`)."""
@@ -29,8 +29,10 @@ DEFAULTS = {
     "pop": (0.6, False),
     "rays": (2.0, True),
     "burst": (1.2, False),
+    "sparkle": (round(2 * 8 / 12, 4), True),  # two turns of a twinkle's 8 frames at 12 fps: the loop closes
 }
-OWN_PARTS = ("shine", "rays", "burst")  # clips that add parts of their own to the rig (steps/rig2d.py)
+OWN_PARTS = ("shine", "rays", "burst", "sparkle")  # clips that add parts of their own to the rig (steps/rig2d.py)
+SPARKLES, SPARKLE_FRAMES, SPARKLE_FPS = 5, 8, 12  # twinkles over a symbol, each a sequence of frames
 RAYS = 12  # light rays round the circle: the picture repeats every 360 / RAYS degrees, so a loop turns that far
 PARTICLES = 10  # a burst's coins or stars
 SHINE_TILT = 20  # degrees the band leans from upright
@@ -225,6 +227,16 @@ def _burst(h: float, k: float, d: float, template: str, w: float, seed: int = 0)
     return {"bones": bones, "slots": slots, "events": [_event(0, "coin")]}
 
 
+def sparkle_size(w: float, h: float) -> int:
+    return max(8, round(0.18 * max(w, h)))
+
+
+def _sparkle(h: float, k: float, d: float, template: str, w: float) -> dict:
+    """Twinkles over it: the sparkle slots shown while it plays; their frames twinkle on their own, out of step."""
+    on = [1.0, 1.0, 1.0, 0.5 + 0.5 * k]
+    return {"slots": {f"sparkle_{i}": {"color": [_key(0, on), _key(d, on)]} for i in range(SPARKLES)}}
+
+
 BUILDERS = {
     "idle": _idle,
     "float": _float,
@@ -239,8 +251,9 @@ BUILDERS = {
     "pop": _pop,
     "rays": _rays,
     "burst": _burst,
+    "sparkle": _sparkle,
 }
-EFFECT = ("rays", "burst")  # an effect rig's clips (kind effect: no picture of its own)
+EFFECT = ("rays", "burst", "sparkle")  # an effect rig's clips (kind effect: no picture of its own)
 
 
 def drift(w: float, scroll_scale: float, k: float = 1.0) -> float:

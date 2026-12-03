@@ -33,6 +33,7 @@ const TAB_OF: Record<string, string> = {
   "Texture detail": "Prepare", "Another variation": "Generate", Pixelize: "Clean", Recolour: "Clean", "Check and export": "Finish", Layers: "Parts", Parts: "Prepare",
   Pictures: "Picture", Tiles: "Parts", "Animate it": "Animate", // research 21's 2D-1: the 2D stages
   "Nine-slice panel": "Parts", // 2D-7
+  "Skeletal clips": "Animate", // research 20
 };
 const tool = async (page: Page, name: string) => {
   const t = page.getByRole("tab", { name, exact: true });
@@ -3526,6 +3527,31 @@ test("2D workspace: a UI panel is sliced into nine, its margins moved and sliced
   await page.getByRole("button", { name: "Slice again" }).click();
   await expect.poll(() => posted.length).toBe(2);
   expect(posted[1]).toEqual(["nineslice", { margins: { left: 12, top: 10, right: 10, bottom: 10 }, stretch: "tile_fit", size: 256 }]);
+});
+
+test("2D workspace: a sheet of frames becomes a rig whose body plays them, with sparkles; a rig over its budget says so (research 20 SP4)", async ({ page }) => {
+  await models2d(page, true);
+  const sheet = { frames: "frames", sheet: "sheet.png", data: "sheet.json", preview: "preview.png", report: "report.json" };
+  const budget = { counts: { bones: 30, slots: 20, pictures: 12, corners: 0, pages: 1 }, limits: { bones: 24, slots: 32, pictures: 64, corners: 64, pages: 1 }, over: ["bones"] };
+  const posted = await mockAsset(
+    page,
+    "mock_flame",
+    [
+      { version: "010_pixelize", step: "pixelize", parent: null, params: { height_px: 16 }, outputs: sheet, metrics: { frames: 6 } },
+      { version: "020_rig2d", step: "rig2d", parent: "010_pixelize", params: {}, outputs: { rig: "rig2d.json", preview: "preview.webp" }, metrics: { kind: "symbol", template: "single", bones: 30, clips: { idle: {} }, budget } },
+    ],
+    { kind: "2d" },
+  );
+  await page.goto("/#/asset/mock_flame?version=010_pixelize");
+  await tool(page, "Skeletal clips");
+  await expect(page.locator("#skeletal")).toContainText("its frames playing in turn");
+  await expect(page.locator("option", { hasText: "Letters or cards" })).toHaveJSProperty("disabled", true); // frames: no stack
+  await page.getByLabel("Sparkle: twinkles over it, loops").check();
+  await page.getByRole("button", { name: "Make the rig" }).click();
+  await expect.poll(() => posted.length).toBe(1);
+  expect(posted[0]).toEqual(["rig2d", { clips: ["idle", "land", "win", "sparkle"], intensity: 0.5, size: 256, template: "single" }]);
+  await page.goto("/#/asset/mock_flame?version=020_rig2d");
+  await expect(page.locator("aside.panel")).toContainText("Over its budget: bones 30 of 24");
 });
 
 test("2D workspace: a background becomes parallax layers (depth, then layers); the layers scroll, name their speeds and have their check (M55)", async ({ page }) => {

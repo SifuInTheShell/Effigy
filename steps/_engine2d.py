@@ -418,8 +418,9 @@ To play {beside} beside another clip, set it on track 1 while win or idle plays 
 """
 
 GODOT_BESIDE = """
-To play {beside} beside another clip: an AnimationPlayer plays one clip at a time, so add a second AnimationPlayer
-for it, or make the effect on its own (New asset, A win effect) and place its scene behind the symbol.
+To play {beside} beside another clip: an AnimationPlayer plays one clip at a time, and each clip sets everything
+the clips move (so switching clips never leaves a part lit). Make the effect on its own (New asset, A win effect)
+and place its scene behind or over the symbol, with its own AnimationPlayer.
 """
 
 # research 21's 2D-2: what a README adds when the export traced a collision outline

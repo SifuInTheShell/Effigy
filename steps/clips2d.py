@@ -34,8 +34,7 @@ def run(op, in_dir, out_dir, params):
         raise StepError("bad_params", "replace: true or false")
     if replace:
         rig["animations"] = {}
-    images = {a["image"] for atts in rig["attachments"].values() for a in atts.values() if "image" in a}
-    pictures = {i: Image.open(src / i).convert("RGBA") for i in sorted(images)}
+    pictures = {i: Image.open(src / i).convert("RGBA") for i in _rig2d.images(rig)}
     rig = rig2d.animate(rig, p, pictures)
     if errors := _rig2d.validate(rig):
         raise StepError("failed", f"the rig does not hold: {errors}")
@@ -56,6 +55,7 @@ def run(op, in_dir, out_dir, params):
         "size": rig["size"],
         "clips": {n: {"duration": a["duration"], "loop": a["loop"]} for n, a in rig["animations"].items()},
         "events": rig2d.events(rig),
+        "budget": rig2d.budget(rig, pictures),
         "preview_frames": frames,
     }
     (out / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")

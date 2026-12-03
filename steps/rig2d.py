@@ -9,7 +9,7 @@ middle, its bottom (it stands and squashes there) or its top (it hangs and sways
 between fully clear columns (the letters of a word, a row of cards), each stand on their own bone at their bottom
 and play every clip one after another), clips: ["idle", "land", "win"] (names
 from `_clips2d.BUILDERS`, or {"name", "intensity", "duration", "loop"}), intensity: 0.5 (0-1, the default of every
-clip), key}. A symbol: one root bone at its anchor, a slot `body` with the picture trimmed to what is opaque, and
+clip), key, tag, seed, particle}. A symbol: one root bone at its anchor, a slot `body` with the picture trimmed to what is opaque, and
 an additive slot `glow` with the same picture, clear in the setup pose, that the wins' flashes light. The `shine`
 clip (SP2) adds a slot `clip` (a clipping polygon: the picture's outline, the largest island) and, on a bone
 `shine`, an additive slot `shine` (a soft upright band leaning `_clips2d.SHINE_TILT` degrees, clear in the setup
@@ -24,15 +24,24 @@ shows its edge; `meta.scroll_scales` keeps the layers' scroll scales for an engi
 Win effects (SP4): the `rays` clip adds a bone and additive slot `rays` behind everything (a procedural picture of
 `_clips2d.RAYS` soft rays, clear in the setup pose); `burst` adds `_clips2d.PARTICLES` bones and slots
 `particle_<i>` in front (one picture: `particle` coin or star, drawn here; their flights from `seed`). kind effect
-(no input, or any): an effect on its own, a root and the `rays` and `burst` parts, `size` its box. Every clip's
-events (sound cues) are in the report. ponytail: sequence attachments (sparkles, flames as frame loops) are SP4's
-next part; the pictures are smooth, also on pixel art.
+(no input, or any): an effect on its own, a root and the `rays` and `burst` parts (and `sparkle`'s), `size` its
+box. Every clip's events (sound cues) are in the report.
+
+Sequences (SP4's part 2): `sparkle` adds `_clips2d.SPARKLES` bones and additive slots `sparkle_<i>` at seeded places
+on the body (an effect's: round its middle), each a sequence of one twinkle's frames (parts/sparkle_<NN>.png, drawn
+here) starting at its own frame. On a version with a sprite sheet of frames (pixelize's, sprites', the pixel
+editor's), the body and its glow are a sequence of `tag`'s frames (param `tag`; default the first tag, or every
+frame; parts/body_<NN>.png, at most 100), at the sheet's speed, looping (pingpong when the tag says so): a flame
+or a spinning coin drawn as frames, the clips moving it. The report's `budget` counts bones, slots, pictures,
+clipping corners and atlas pages against the kind's `BUDGET`. ponytail: the pictures are smooth, also on pixel art;
+a sequence's shine outline is its first frame's; the frames of a tag share one fps (the first frame's).
 
 The exports: `export` profiles `spine` and `godot-skeleton2d`; `clips2d` changes the clips of a rig without
 making it again.
 """
 
 import json
+import math
 import re
 from pathlib import Path
 
@@ -63,6 +72,7 @@ def _params(params: dict) -> dict:
         and 0 <= float(p["intensity"]) <= 1
         and isinstance(p["seed"], int)
         and p["particle"] in PARTICLE_KINDS
+        and (p.get("tag") is None or isinstance(p["tag"], str))
         and clips
         and all(c.get("name") in names for c in clips)
         and len({c["name"] for c in clips}) == len(clips)
@@ -83,24 +93,60 @@ def _picture(in_dir: Path, key: str | None) -> tuple[Image.Image, bool, str]:
     return Image.open(in_dir / outs[key]).convert("RGBA"), meta.get("step") in PIXEL_STEPS, meta["version"]
 
 
-def build(picture: Image.Image, pixel: bool, p: dict, source: str) -> tuple[dict, dict[str, Image.Image]]:
-    """(the rig, its parts' pictures by path): research 20 SP1's symbol."""
-    box = picture.getchannel("A").getbbox() or (0, 0, picture.width, picture.height)
-    part = picture.crop(box)
+def _frames(in_dir: Path, tag: str | None) -> tuple[list[Image.Image], float, str, bool, str] | None:
+    """A frame animation's (frames, fps, mode, pixel art, version): `tag`'s frames (or the first tag's, or all) of a
+    version's sprite sheet; fps from the first frame's duration, mode pingpong when the tag says so, else loop.
+    None when the version has no sheet of two frames or more (a picture, then)."""
+    from steps import _sheet
+
+    meta = json.loads((in_dir / "meta.json").read_text(encoding="utf-8"))
+    outs = meta.get("outputs", {})
+    if not ("sheet" in outs and "data" in outs):
+        return None
+    data = json.loads((in_dir / outs["data"]).read_text(encoding="utf-8"))
+    tags = data["meta"].get("frameTags", [])
+    found = next((t for t in tags if t["name"] == tag), None) if tag else (tags[0] if tags else None)
+    if tag and not found:
+        raise StepError("bad_params", f"tag: one of {[t['name'] for t in tags]}")
+    lo, hi = (found["from"], found["to"]) if found else (0, len(data["frames"]) - 1)
+    if hi <= lo:
+        return None
+    if hi - lo >= 100:
+        raise StepError("bad_params", "at most 100 frames in a sequence: pick a tag")
+    frames = _sheet.unpack(Image.open(in_dir / outs["sheet"]).convert("RGBA"), data)[lo : hi + 1]
+    fps = round(1000 / max(1, data["frames"][lo]["duration"]), 3)
+    mode = "pingpong" if found and found.get("direction") == "pingpong" else "loop"
+    return [im for _, im in frames], fps, mode, meta.get("step") in PIXEL_STEPS, meta["version"]
+
+
+def build(picture, pixel: bool, p: dict, source: str, fps: float = 12, mode: str = "loop") -> tuple[dict, dict[str, Image.Image]]:
+    """(the rig, its parts' pictures by path): research 20 SP1's symbol; `picture` one, or a frame animation's
+    frames (SP4's part 2: the body and its glow a sequence of them at `fps`, `mode`), cut to what any is opaque in."""
+    frames = picture if isinstance(picture, list) else [picture]
+    boxes = [f.getchannel("A").getbbox() or (0, 0, f.width, f.height) for f in frames]
+    box = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+    parts = [f.crop(box) for f in frames]
     if p["size"]:
+        part = parts[0]
         if pixel:  # whole numbers only: a pixel stays square
             f = max(1, p["size"] // max(part.size))
-            part = part.resize((part.width * f, part.height * f), Image.Resampling.NEAREST)
+            size, how = (part.width * f, part.height * f), Image.Resampling.NEAREST
         else:
             f = p["size"] / max(part.size)
-            size = (max(1, round(part.width * f)), max(1, round(part.height * f)))
-            part = part.resize(size, Image.Resampling.LANCZOS)
+            size, how = (max(1, round(part.width * f)), max(1, round(part.height * f))), Image.Resampling.LANCZOS
+        parts = [part.resize(size, how) for part in parts]
+    part = parts[0]
     w, h = part.size
     if p["template"] == "stack":
+        if len(parts) > 1:
+            raise StepError("bad_params", "a stack is made from one picture, not frames")
         return _stack(part, pixel, p, source)
     # the picture's middle from the anchor: at it, above it (stands on it), below it (hangs from it)
     y = {"single": 0, "pivot-bottom": h / 2, "pendulum": -h / 2}[p["template"]]
-    region = {"type": "region", "image": "parts/body.png", "width": w, "height": h, "x": 0, "y": y}
+    names = ["parts/body.png"] if len(parts) == 1 else [f"parts/body_{i:02d}.png" for i in range(len(parts))]
+    region = {"type": "region", "image": names[0], "width": w, "height": h, "x": 0, "y": y}
+    if len(parts) > 1:
+        region["sequence"] = {"frames": names, "fps": fps, "mode": mode, "start": 0}
     rig = {
         "rig2d": 1,
         "size": [w, h],
@@ -113,7 +159,7 @@ def build(picture: Image.Image, pixel: bool, p: dict, source: str) -> tuple[dict
         "animations": {},
         "meta": {"kind": p["kind"], "template": p["template"], "source": source, "pixel_art": pixel},
     }
-    pictures = {"parts/body.png": part}
+    pictures = dict(zip(names, parts, strict=True))
     return animate(rig, p, pictures), pictures
 
 
@@ -270,8 +316,6 @@ def _rays_picture(side: int) -> Image.Image:
 def _particle_picture(side: int, kind: str) -> Image.Image:
     """A gold coin (a rim, a lighter face, a shine up left) or a five-pointed star, drawn 4 times larger and
     shrunk, so its edge is smooth."""
-    import math
-
     from PIL import ImageDraw
 
     big = side * 4
@@ -318,9 +362,98 @@ def add_burst(rig: dict, pictures: dict[str, Image.Image], particle: str) -> Non
     rig["meta"]["particle"] = particle
 
 
+def _sparkle_frames(side: int) -> list[Image.Image]:
+    """One twinkle in `_clips2d.SPARKLE_FRAMES` frames: a four-pointed star growing and turning, shrinking, then
+    two frames of nothing (so sparkles out of step twinkle in turn); drawn 4 times larger and shrunk."""
+    from PIL import ImageDraw
+
+    out = []
+    for k, f in enumerate([0.3, 0.65, 1.0, 0.8, 0.5, 0.2, 0.0, 0.0]):
+        big = side * 4
+        im = Image.new("RGBA", (big, big))
+        if f:
+            corners = []
+            for i in range(8):
+                a, r = math.radians(90 + 45 * i + 6 * k), big / 2 * f * (1 if i % 2 == 0 else 0.16)
+                corners.append((big / 2 + r * math.cos(a), big / 2 - r * math.sin(a)))
+            ImageDraw.Draw(im).polygon(corners, fill=(255, 250, 225, 255))
+        out.append(im.resize((side, side), Image.Resampling.LANCZOS))
+    return out
+
+
+def _sparkle_spots(rig: dict, pictures: dict[str, Image.Image], seed: int) -> list[tuple[float, float]]:
+    """`_clips2d.SPARKLES` places (rig px) for twinkles, seeded: on the body's opaque pixels, apart from each other
+    where they can be; an effect's (no body) within a circle round the middle."""
+    import random
+
+    import numpy as np
+
+    rng, (w, h) = random.Random(seed), rig["size"]
+    body = rig["attachments"].get("body", {}).get("body")
+    if body:
+        a = np.asarray(pictures[body["image"]].getchannel("A"))
+        ys, xs = np.nonzero(a > 128)
+        sx, sy = body["width"] / a.shape[1], body["height"] / a.shape[0]  # rig px a picture px
+        left, top = body["x"] - body["width"] / 2, body["y"] + body["height"] / 2
+        picked = rng.sample(range(len(xs)), min(len(xs), 200))
+        found = [(left + (xs[i] + 0.5) * sx, top - (ys[i] + 0.5) * sy) for i in picked] or [(0.0, 0.0)]
+    else:
+        found = []
+        for _ in range(200):
+            t, r = rng.uniform(0, 2 * math.pi), 0.4 * max(w, h) * rng.random() ** 0.5
+            found.append((r * math.cos(t), r * math.sin(t)))
+    spots, apart = [], 0.2 * max(w, h)
+    for x, y in found:  # the first ones far enough apart, then any
+        if all(math.hypot(x - a, y - b) >= apart for a, b in spots):
+            spots.append((x, y))
+    spots += found[: _clips2d.SPARKLES - len(spots)]
+    return [(round(x, 2), round(y, 2)) for x, y in spots[: _clips2d.SPARKLES]]
+
+
+def add_sparkle(rig: dict, pictures: dict[str, Image.Image], seed: int) -> None:
+    """The `sparkle` clip's parts, once: `_clips2d.SPARKLES` bones at `_sparkle_spots`, additive slots in front of
+    everything, clear in the setup pose, each a sequence of one twinkle's frames starting at its own frame."""
+    if any(b["name"] == "sparkle_0" for b in rig["bones"]):
+        return
+    side, n = _clips2d.sparkle_size(*rig["size"]), _clips2d.SPARKLE_FRAMES
+    frames = [f"parts/sparkle_{i:02d}.png" for i in range(n)]
+    pictures |= dict(zip(frames, _sparkle_frames(side), strict=True))
+    for i, (x, y) in enumerate(_sparkle_spots(rig, pictures, seed)):
+        seq = {"frames": frames, "fps": _clips2d.SPARKLE_FPS, "mode": "loop", "start": i * 3 % n}
+        rig["bones"].append({"name": f"sparkle_{i}", "parent": "root", "length": 0, "x": x, "y": y, "rotation": 0})
+        rig["slots"].append({"name": f"sparkle_{i}", "bone": f"sparkle_{i}", "attachment": "sparkle", "blend": "additive", "color": [1.0, 1.0, 1.0, 0.0]})
+        region = {"type": "region", "image": frames[0], "width": side, "height": side, "x": 0, "y": 0}
+        rig["attachments"][f"sparkle_{i}"] = {"sparkle": region | {"sequence": seq}}
+
+
+# research 20 SP4: what one asset may use (a slot game shows many at once): bones, slots, pictures (every frame),
+# clipping corners, atlas pages; the report's `budget` says which counts are over (the rig is made anyway)
+BUDGET = {
+    "symbol": {"bones": 24, "slots": 32, "pictures": 64, "corners": 64, "pages": 1},
+    "effect": {"bones": 24, "slots": 32, "pictures": 64, "corners": 64, "pages": 1},
+    "background": {"bones": 16, "slots": 16, "pictures": 16, "corners": 0, "pages": 2},
+}
+
+
+def budget(rig: dict, pictures: dict[str, Image.Image]) -> dict:
+    """{"counts", "limits", "over": [the counts past their kind's limit]}; the pages as the export packs them."""
+    from steps import _atlas
+
+    pics = list(pictures.values())
+    counts = {
+        "bones": len(rig["bones"]),
+        "slots": len(rig["slots"]),
+        "pictures": len(pics),
+        "corners": sum(len(a.get("vertices", [])) for atts in rig["attachments"].values() for a in atts.values()),
+        "pages": len(_atlas.pack(pics, _atlas.page_for(pics), bleed=2, gap=2)[0]) if pics else 0,
+    }
+    limits = BUDGET[rig["meta"]["kind"]]
+    return {"counts": counts, "limits": limits, "over": [k for k, v in counts.items() if v > limits[k]]}
+
+
 def animate(rig: dict, p: dict, pictures: dict[str, Image.Image]) -> dict:
     """`rig` with the clips `p` asks for, made for its size and template (`clips2d` calls it on a made rig); a
-    clip with parts of its own (`shine`, `rays`, `burst`) adds them to the rig and their pictures to `pictures`."""
+    clip with parts of its own (`shine`, `rays`, `burst`, `sparkle`) adds them to the rig and their pictures to `pictures`."""
     (w, h), template = rig["size"], rig["meta"]["template"]
     if rig["meta"]["kind"] == "background":
         for c in p["clips"]:
@@ -337,6 +470,8 @@ def animate(rig: dict, p: dict, pictures: dict[str, Image.Image]) -> dict:
             add_rays(rig, pictures)
         if c["name"] == "burst":
             add_burst(rig, pictures, rig["meta"].get("particle", p.get("particle", "coin")))
+        if c["name"] == "sparkle":
+            add_sparkle(rig, pictures, seed)
         k = float(c.get("intensity", p["intensity"]))
         made = _clips2d.clip(c["name"], h, k, c.get("duration"), c.get("loop"), template, width=w, seed=seed)
         rig["animations"][c["name"]] = _clips2d.staggered(made, rig["meta"]["pieces"]) if template == "stack" else made
@@ -388,6 +523,9 @@ def run(op, in_dir, out_dir, params):
     elif p["kind"] == "effect":  # nothing of the input's: an effect is drawn here
         source = json.loads((Path(in_dir) / "meta.json").read_text(encoding="utf-8"))["version"] if in_dir else ""
         rig, pictures = effect(p, source)
+    elif not p.get("key") and (sheet := _frames(Path(in_dir), p.get("tag"))):  # SP4's part 2: frames, a sequence
+        frames, fps, mode, pixel, source = sheet
+        rig, pictures = build(frames, pixel, p, source, fps, mode)
     else:
         picture, pixel, source = _picture(Path(in_dir), p.get("key"))
         rig, pictures = build(picture, pixel, p, source)
@@ -408,6 +546,7 @@ def run(op, in_dir, out_dir, params):
         "size": rig["size"],
         "clips": {n: {"duration": a["duration"], "loop": a["loop"]} for n, a in rig["animations"].items()},
         "events": events(rig),
+        "budget": budget(rig, pictures),
         "preview_frames": frames,
     }
     (out / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")

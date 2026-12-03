@@ -337,7 +337,12 @@ owner remove it). The result lists the absolute paths. Export the **checked** ve
   symbol), burst 1.2 s (10 coins or stars flying out; `"particle": "coin" | "star"`, `"seed"` for other flights).
   An effect on its own, no picture: `run_step(asset, null, "rig2d", {"kind": "effect", "size": 256})` (rays and a
   burst round a 256 px symbol). Clips carry events, sound cues (`land`, `ding`, `whoosh`, `coin`; the report's
-  `events`): Spine events in the export, in Godot the scene root's `rig_event(name)` signal.
+  `events`): Spine events in the export, in Godot the scene root's `rig_event(name)` signal. `sparkle` (1.33 s
+  looping): five twinkles over the symbol, each a sequence attachment (frames played in turn). On a version with a
+  sprite sheet (pixelize's, sprites', the pixel editor's frames), `rig2d` makes the body a sequence of its frames
+  (`"tag"` picks the animation; default the first): a flame or a spinning coin drawn as frames, the clips moving it.
+  The report's `budget` lists what a rig uses against its kind's limits; `over` names what is past them (a
+  warning: many such rigs on screen may slow a game).
   `run_step(asset, <rig version>, "clips2d", {"clips": [...], "replace": false})` changes a rig's clips on the same
   art. An animated background (SP3): `run_step(asset, <layers version>, "rig2d", {"kind": "background"})`, a bone
   per parallax layer and the `ambient` clip (8 s looping, near layers sway more than far ones); the same exports.
