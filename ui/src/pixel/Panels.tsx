@@ -1,7 +1,7 @@
 // The 2D track's panels (research 15 §5, M50/M51): pictures from a description (concepts op image), pixel art from a
 // picture or frames (pixelize), the palette and a recolour. Plain forms over the steps; the chain runs and opens them.
 import { useEffect, useState } from "react";
-import { api, fileUrl, type Meta } from "../api";
+import { api, fileUrl, type KitStatus, type Meta } from "../api";
 import { useBusy } from "../hooks";
 import { ancestors } from "../workflow";
 import { is2D, pictureKeys } from "./View";
@@ -41,6 +41,127 @@ const STYLES: [string, string][] = [
   ["drawing", "Children's drawing"],
 ];
 const CUT = new Set(["item", "icon", "ui"]); // kinds cut out by default
+
+// research 21's 2D-7: the kinds a kit draws, one thing each (server/kits.py's categories)
+const KIT_KINDS = KINDS_2D.filter(([id]) => ["icon", "item", "ui", "portrait"].includes(id));
+const KIT_FOLDER: Record<string, string> = { icon: "Kits/Icons", item: "Kits/Items", ui: "Kits/UI", portrait: "Kits/Portraits" };
+
+/** Research 21's 2D-7: several subjects drawn alike (one kind, size, style and seed, each cut out; pixel art on one
+ * palette if asked) into one library folder, one after another (server/kits.py). */
+export function KitForm(props: { missing: (group: string) => boolean; onError: (e: unknown) => void }) {
+  const [busy, run] = useBusy();
+  const [subjects, setSubjects] = useState("");
+  const [kind, setKind] = useState("icon");
+  const [folder, setFolder] = useState(KIT_FOLDER.icon);
+  const [size, setSize] = useState("1:1");
+  const [style, setStyle] = useState("");
+  const [pixel, setPixel] = useState(false);
+  const [tall, setTall] = useState(32);
+  const [kit, setKit] = useState<KitStatus | null>(null);
+  const list = subjects.split("\n").map((s) => s.trim()).filter(Boolean);
+  const [, , w, h] = SIZES.find(([id]) => id === size) ?? SIZES[2];
+  const ok = list.length >= 1 && list.length <= 32 && list.every((s) => s.length <= 200) && !!folder.trim() && (!pixel || (tall >= 8 && tall <= 256));
+  useEffect(() => {
+    if (kit?.status !== "running") return;
+    const t = setTimeout(() => api.kit(kit.kit_id).then(setKit, props.onError), 2000);
+    return () => clearTimeout(t);
+  }, [kit]);
+  if (props.missing("concepts"))
+    return (
+      <>
+        <p className="note warn">The picture model's files weren't found.</p>
+        <a className="button primary" href={setupAt("concepts")}>
+          Set up concept images
+        </a>
+      </>
+    );
+  const start = () =>
+    run(async () => {
+      try {
+        const settings = { subjects: list, folder: folder.trim(), category: kind, width: w, height: h, style: style || null, cutout: true };
+        const started = await api.startKit({ ...settings, pixel: pixel ? { height_px: tall, palette: "pico-8" } : null });
+        setKit(await api.kit(started.kit_id));
+      } catch (e) {
+        props.onError(e);
+      }
+    });
+  const failed = kit?.items.filter((i) => i.status === "failed") ?? [];
+  return (
+    <>
+      <label>
+        Subjects, one a line
+        <textarea rows={5} placeholder={"a sword\na shield\na health potion"} value={subjects} onChange={(e) => setSubjects(e.target.value)} />
+      </label>
+      <label>
+        Kind
+        <select
+          value={kind}
+          onChange={(e) => {
+            setKind(e.target.value);
+            setFolder(KIT_FOLDER[e.target.value]);
+          }}
+        >
+          {KIT_KINDS.map(([id, title]) => (
+            <option key={id} value={id}>
+              {title}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Library folder
+        <input value={folder} onChange={(e) => setFolder(e.target.value)} />
+      </label>
+      <label>
+        Size
+        <select value={size} onChange={(e) => setSize(e.target.value)}>
+          {SIZES.filter(([id]) => id !== "custom").map(([id, title]) => (
+            <option key={id} value={id}>
+              {title}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Style
+        <select value={style} onChange={(e) => setStyle(e.target.value)}>
+          {STYLES.map(([id, title]) => (
+            <option key={id} value={id} disabled={!!id && props.missing("styles")}>
+              {title}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="choice">
+        <input type="checkbox" checked={pixel} onChange={(e) => setPixel(e.target.checked)} />
+        <span>Pixel art, all on one palette (PICO-8)</span>
+      </label>
+      {pixel && (
+        <label>
+          Pixels tall
+          <input type="number" min={8} max={256} value={tall} onChange={(e) => setTall(Number(e.target.value))} />
+        </label>
+      )}
+      <p className="muted">One seed for all of them, each cut out, one after another (about half a minute each).</p>
+      <button className="primary" disabled={busy || !ok || kit?.status === "running"} onClick={start}>
+        {list.length > 1 ? `Draw ${list.length} alike` : "Draw them alike"}
+      </button>
+      {kit && (
+        <div role="status" className="stack">
+          <p className="muted">
+            {kit.status === "running"
+              ? `${kit.counts.done ?? 0} of ${kit.items.length} drawn…`
+              : `${kit.counts.done ?? 0} of ${kit.items.length} drawn into the folder ${kit.folder}. In the Library, select them and pack them into one atlas.`}
+          </p>
+          {failed.map((i) => (
+            <p key={i.subject} className="note warn">{`${i.subject}: ${i.error ?? "failed"}`}</p>
+          ))}
+          {kit.status === "running" && <button onClick={() => api.kitCancel(kit.kit_id).catch(props.onError)}>Stop after this one</button>}
+        </div>
+      )}
+    </>
+  );
+}
 
 /** The picture settings: kind, size, how many, style, cut-out. `onRun` gets the kind and the concepts params. */
 export function PictureForm(props: {

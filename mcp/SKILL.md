@@ -340,6 +340,11 @@ owner remove it). The result lists the absolute paths. Export the **checked** ve
   makes the 16 Match Corners tiles (`other` null: the tile's edge against nothing); its report says whether every
   joint holds (`pass`). `export(asset, <tileset version>, "godot-2d")` writes a TileSet a TileMapLayer paints with
   in terrain mode.
+- Kits (research 21's 2D-7): `make_kit(["a sword", "a shield", "a health potion"], "Kits/Weapons", category="icon",
+  style="pixel", pixel={"height_px": 32, "palette": "pico-8"})` draws each subject as its own 2D asset in that
+  library folder, all with one seed, size and style, cut out, and (with `pixel`) as pixel art on one palette; one
+  after another, about 30 s each. Follow it with `kit_status(kit_id, wait_s=45)`; then `export_atlas` packs the
+  set, or `nineslice` slices UI panels (`category="ui"`).
 - UI panels (research 21's 2D-7): `brief` with `"category": "ui"`, `concepts` with `"cutout": true`, then
   `run_step(asset, <picture version>, "nineslice", {"key": "image_2"})` trims the panel and finds its nine-slice
   margins: the widest band of alike columns and rows is what stretches (`found: "alike"`); a painted border with

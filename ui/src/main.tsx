@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { api, fileUrl, waitJob, type Asset, type BlenderSetup, type ClipPack, type PortInfo, type TrashEntry, type CopyResult, type Check, type Drive, type Env, type FitQuality, type Folder, type HfStatus, type Libraries, type JobStatus, type Licence, type Meta, type Model, type AgentSetup, type Preset, type Presets, type Storage, type StorageItem } from "./api";
 import { AnimEditor } from "./anim/Editor";
-import { Actions2D, PictureForm, SpritesForm, animatable, tools2D } from "./pixel/Panels";
+import { Actions2D, KitForm, PictureForm, SpritesForm, animatable, tools2D } from "./pixel/Panels";
 import { EditorCanvas, EditorPanel, usePixelEditor } from "./pixel/Editor";
 import { PixelView, is2D, isSheet } from "./pixel/View";
 import { DrawForm } from "./pixel/Panels";
@@ -1389,7 +1389,7 @@ function Category(props: { value: string; onChange: (c: string) => void; name: s
   );
 }
 
-type Mode = "describe" | "image" | "draw"; // a model file: the Import page (M39); draw: a blank sheet (M57)
+type Mode = "describe" | "image" | "draw" | "kit"; // a model file: the Import page (M39); draw: a blank sheet (M57); kit: research 21's 2D-7
 
 // M17 turnaround sheets: the views left to right ("right" = the character's right side faces you)
 const SHEETS: [string, string[]][] = [
@@ -1550,7 +1550,7 @@ function NewAsset(props: {
               aria-pressed={dim === d}
               onClick={() => {
                 setDim(d);
-                if (d === "3d" && mode === "draw") setMode("describe");
+                if (d === "3d" && (mode === "draw" || mode === "kit")) setMode("describe");
                 clearFile();
                 made.current = null;
               }}
@@ -1564,7 +1564,7 @@ function NewAsset(props: {
             [
               ["describe", "From a description"],
               ["image", "From an image"],
-              ...(dim === "2d" ? [["draw", "Draw it yourself"]] : []),
+              ...(dim === "2d" ? [["draw", "Draw it yourself"], ["kit", "A set drawn alike"]] : []),
             ] as [Mode, string][]
           ).map(([m, title]) => (
             <button
@@ -1580,12 +1580,16 @@ function NewAsset(props: {
             </button>
           ))}
         </div>
-        <label>
-          Name (optional)
-          <input value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
+        {mode !== "kit" && (
+          <label>
+            Name (optional)
+            <input value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
+        )}
         {mode === "draw" ? (
           <DrawForm busy={busy} onRun={blank} />
+        ) : mode === "kit" ? (
+          <KitForm missing={props.missing} onError={props.onError} />
         ) : mode === "describe" ? (
           <>
             <label>

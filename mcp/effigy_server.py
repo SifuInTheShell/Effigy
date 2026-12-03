@@ -921,6 +921,44 @@ def export_atlas(items: list[dict], to_folder: str, name: str, page: int = 2048)
     return api("POST", "/api/export/atlas", body)
 
 
+@server.tool(annotations=ADD)
+def make_kit(
+    subjects: list[str],
+    folder: str,
+    category: str = "icon",
+    width: int = 1024,
+    height: int = 1024,
+    style: str = "",
+    seed: int | None = None,
+    cutout: bool = True,
+    pixel: dict | None = None,
+) -> dict:
+    """Use this to draw a set of 2D things alike, an icon or item set or UI panels: each of `subjects` (1-32 short
+    descriptions: "a sword", "a shield") becomes a 2D asset in the library folder `folder` ("Kits/Weapons") with its
+    brief (`category`: icon | item | ui | portrait | picture) and one picture of width x height (multiples of 64,
+    256-2048), all with the same `style` ("" | pixel | painting | drawing), `seed` (random when null; returned) and
+    cut out. `pixel`: pixelize's params for each picture, e.g. {"height_px": 32, "palette": "pico-8"}, so they share
+    one palette. One subject after another (about 30 s each warm); a failed subject never stops the rest, bad params
+    stop the kit. Returns {kit_id, items, folder, seed}: follow it with kit_status; then export_atlas packs the set
+    (pixel art) or nineslice slices UI panels."""
+    body = {"subjects": subjects, "folder": folder, "category": category, "width": width, "height": height}
+    body |= {"style": style or None, "seed": seed, "cutout": cutout, "pixel": pixel}
+    return api("POST", "/api/kits", body)
+
+
+@server.tool(annotations=READ)
+def kit_status(kit_id: str, wait_s: float = 0) -> dict:
+    """Use this to follow a make_kit: waits up to wait_s (0-45) for it to finish; returns {status: running | done |
+    cancelled, folder, counts, items: [{subject, status: queued | running | done | failed | cancelled, asset_id?,
+    version? (the last made: the picture, or its pixel art), error?}]}."""
+    end = time.monotonic() + max(0.0, min(wait_s, 45.0))
+    while (k := api("GET", f"/api/kits/{_q(kit_id)}"))["status"] == "running":
+        if time.monotonic() >= end:
+            break
+        time.sleep(1)
+    return k
+
+
 # --- Blender ----------------------------------------------------------------------------------
 
 

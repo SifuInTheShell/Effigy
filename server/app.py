@@ -27,6 +27,7 @@ from server import (
     hf,
     install,
     jobs,
+    kits,
     libraries,
     library,
     look,
@@ -182,6 +183,36 @@ def export_atlas(body: ExportAtlas):
     """Research 21's 2D-3: several assets' sprites in one atlas, into a new `<folder>/<name>_atlas/`."""
     items = [(i.asset_id, i.version) for i in body.items]
     return library.export_atlas(body.folder, body.name, items, body.page)
+
+
+class Kit(BaseModel):
+    subjects: list[str]
+    category: str = "icon"
+    folder: str
+    width: int = 1024
+    height: int = 1024
+    style: str | None = None
+    seed: int | None = None
+    cutout: bool = True
+    pixel: dict | None = None
+
+
+@app.post("/api/kits", status_code=202)
+def start_kit(body: Kit):
+    """Research 21's 2D-7: N subjects drawn alike (one category, size, style and seed, cut out) into one library
+    folder, one after another: {kit_id, items, folder, seed}; GET /api/kits/{kit_id} follows it."""
+    return kits.start(**body.model_dump())
+
+
+@app.get("/api/kits/{kit_id}")
+def kit_status(kit_id: str):
+    return kits.public(kits.get(kit_id))
+
+
+@app.post("/api/kits/{kit_id}/cancel")
+def kit_cancel(kit_id: str):
+    kits.cancel(kit_id)
+    return {"ok": True}
 
 
 class VersionPatch(BaseModel):

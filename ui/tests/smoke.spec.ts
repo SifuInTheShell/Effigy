@@ -3012,6 +3012,36 @@ test("New asset: a 2D picture from a description is a 2D asset, a brief and the 
   expect(posted[1]).toEqual(["concepts", { parent: "010_brief", params: { op: "image", width: 1920, height: 1088, count: 2 } }]);
 });
 
+test("New asset: a set drawn alike goes into one library folder, pixel art on one palette (research 21's 2D-7)", async ({ page }) => {
+  await models2d(page, true);
+  const started: any[] = [];
+  let polls = 0;
+  const items = (done: number) =>
+    ["a sword", "a shield"].map((subject, k) => ({ subject, status: k < done ? "done" : "running", ...(k < done && { asset_id: subject.replace(" ", "_"), version: "030_pixelize" }) }));
+  await page.route("**/api/kits", (r) => (started.push(r.request().postDataJSON()), r.fulfill({ status: 202, json: { kit_id: "k1", items: 2, folder: "Kits/Weapons", seed: 7 } })));
+  await page.route("**/api/kits/k1", (r) => {
+    polls += 1;
+    const done = polls > 1 ? 2 : 1;
+    return r.fulfill({ json: { kit_id: "k1", folder: "Kits/Weapons", status: done === 2 ? "done" : "running", items: items(done), counts: done === 2 ? { done: 2 } : { done: 1, running: 1 } } });
+  });
+  await page.goto("/#/new");
+  await page.getByRole("button", { name: "A 2D picture or sprite" }).click();
+  await page.getByRole("button", { name: "A set drawn alike" }).click();
+  await expect(page.getByLabel("Name (optional)")).toHaveCount(0);
+  await page.getByLabel("Subjects, one a line").fill("a sword\n\na shield\n");
+  await expect(page.getByLabel("Library folder")).toHaveValue("Kits/Icons");
+  await page.getByLabel("Library folder").fill("Kits/Weapons");
+  await page.getByLabel("Pixel art, all on one palette (PICO-8)").check();
+  await page.getByLabel("Pixels tall").fill("24");
+  await page.getByRole("button", { name: "Draw 2 alike" }).click();
+  const progress = page.getByRole("status").filter({ hasText: "drawn" });
+  await expect(progress).toContainText("1 of 2 drawn");
+  await expect(progress).toContainText("2 of 2 drawn into the folder Kits/Weapons", { timeout: 10000 });
+  expect(started).toEqual([
+    { subjects: ["a sword", "a shield"], folder: "Kits/Weapons", category: "icon", width: 1024, height: 1024, style: null, cutout: true, pixel: { height_px: 24, palette: "pico-8" } },
+  ]);
+});
+
 test("New asset: a 2D picture from a file is uploaded as it is, no cut-out (M50)", async ({ page }) => {
   const created: any[] = [];
   let steps = 0;

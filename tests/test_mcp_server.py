@@ -39,6 +39,7 @@ READ_ONLY = {
     "job_status",
     "fit_check",
     "batch_status",
+    "kit_status",  # research 21's 2D-7
     "inspect_textures",
     "texture_map",
 }
@@ -54,6 +55,7 @@ ALL = READ_ONLY | {
     "validate",
     "export",
     "export_atlas",  # research 21's 2D-3
+    "make_kit",  # research 21's 2D-7
     "open_in_blender",
     "pull_from_blender",
     "edit_texture",
