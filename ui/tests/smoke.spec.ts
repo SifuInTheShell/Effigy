@@ -1974,6 +1974,38 @@ test("Library: batch export runs each export, skips the restricted, copies into 
   await page.screenshot({ path: "test-results/m42-batch-done.png" });
 });
 
+test("Library: 2D assets packed into one atlas (research 21's 2D-3)", async ({ page }) => {
+  await mockLibrary(page); // licences, thumbs; the assets below take over
+  const at = "2026-10-09T10:00:00Z";
+  const assets = ["hero", "crate"].map((name) => ({ id: `a2d_${name}`, name, created: at, updated: at, versions: 1, tags: [], licenses: [], kind: "2d" }));
+  const sheet = { version: "010_pixelize", step: "pixelize", parent: null, params: {}, outputs: { sheet: "sheet.png", data: "sheet.json" }, metrics: {}, created: at, restricted: false };
+  await page.route("**/api/assets", (r) => r.fulfill({ json: assets }));
+  for (const a of assets) await page.route(`**/api/assets/${a.id}`, (r) => r.fulfill({ json: { asset: a, versions: [sheet] } }));
+  let body: any = null;
+  await page.route("**/api/export/copy", (r) => r.fulfill({ json: { copied: [], skipped: [] } })); // the folder check
+  await page.route("**/api/export/atlas", (r) => {
+    body = r.request().postDataJSON();
+    const files = ["level_0.png", "a2d_hero.tres", "a2d_crate.tres", "level.json", "README.txt", "CREDITS.txt", "LICENSES.json"];
+    return r.fulfill({ json: { dir: "C:/out/level_atlas", files, packed: body.items, skipped: [] } });
+  });
+  await page.goto("/#/library");
+  await page.getByRole("button", { name: "Select assets" }).click();
+  for (const n of ["hero", "crate"]) await page.getByLabel(`Select ${n}`).check();
+  await page.getByRole("button", { name: "Export selected (2)" }).click();
+  await page.getByLabel("One atlas for all of them", { exact: false }).check();
+  await expect(page.getByRole("list", { name: "What will be exported" })).toContainText("hero: Pixel art");
+  await page.getByLabel("Atlas name").fill("bad name");
+  await page.getByLabel("Folder").fill("C:/out");
+  await expect(page.getByRole("button", { name: "Pack and save" })).toBeDisabled();
+  await page.getByLabel("Atlas name").fill("level");
+  await page.getByRole("button", { name: "Pack and save" }).click();
+  const result = page.getByRole("list", { name: "Result" });
+  await expect(result).toContainText("hero: in the atlas");
+  await expect(result).toContainText("7 files in C:/out/level_atlas");
+  const items = ["a2d_hero", "a2d_crate"].map((asset_id) => ({ asset_id, version: "010_pixelize" }));
+  expect(body).toEqual({ folder: "C:/out", name: "level", items });
+});
+
 test("Library folders: New folder takes the picked assets in, Move out takes them out", async ({ page }) => {
   await mockLibrary(page); // licences, thumbs; the assets and their PATCH come from here
   const at = "2026-10-09T10:00:00Z";

@@ -32,6 +32,13 @@ export type Asset = {
   folder?: string; // the library folder it is filed in (one at most)
   kind?: string; // "2d" for a 2D asset (research 15, the 2D contract); absent = a 3D asset
 };
+// research 21's 2D-3: several 2D assets' sprites in one atlas (POST /api/export/atlas)
+export type AtlasResult = {
+  dir: string | null;
+  files: string[];
+  packed: { asset_id: string; version: string }[];
+  skipped: { asset_id: string; version: string; reason: string }[];
+};
 export type CopyResult = {
   copied: { asset_id: string; version: string; dir: string; files: string[] }[];
   skipped: { asset_id: string; version: string; reason: string }[];
@@ -149,6 +156,8 @@ export const api = {
   batch: (id: string) => call<Batch>("GET", `/api/import/batch/${id}`),
   batchCancel: (id: string) => call<{ ok: boolean }>("POST", `/api/import/batch/${id}/cancel`, {}),
   exportCopy: (folder: string, items: { asset_id: string; version: string }[]) => call<CopyResult>("POST", "/api/export/copy", { folder, items }),
+  exportAtlas: (folder: string, name: string, items: { asset_id: string; version: string }[]) =>
+    call<AtlasResult>("POST", "/api/export/atlas", { folder, name, items }),
   patchVersion: (id: string, version: string, body: { starred?: boolean; label?: string }) =>
     call<Meta>("PATCH", `/api/assets/${id}/versions/${version}`, body),
   deleteAsset: (id: string) => call<{ ok: boolean }>("DELETE", `/api/assets/${id}`),

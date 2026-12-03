@@ -126,6 +126,13 @@ export function exportPick(versions: Meta[]): Meta | undefined {
   return ok.filter((m) => m.starred).at(-1) ?? ok.at(-1);
 }
 
+/** Research 21's 2D-3: the version a 2D asset gives a set's atlas: its newest starred sprite sheet (pixel art,
+ * sprites), else its newest one. */
+export function sheetPick(versions: Meta[]): Meta | undefined {
+  const ok = versions.filter((m) => m.step !== "export" && !!m.outputs.sheet && !!m.outputs.data);
+  return ok.filter((m) => m.starred).at(-1) ?? ok.at(-1);
+}
+
 /** M52: sprites are rendered from an animated version, or a prepared still model (a prop, one frame per view). */
 export const spritesFrom = (versions: Meta[], m: Meta) =>
   !!m.outputs.rigged_anim || (m.step !== "export" && !!m.outputs.mesh && phaseOf(versions, m) === 2 && m.step !== "rig_fit");

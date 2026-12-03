@@ -21,6 +21,7 @@ import {
   actsAs,
   CHECKS,
   exportPick,
+  sheetPick,
   EXPORTS,
   EXPORTS_2D,
   FIGHT_PROMPTS,
@@ -1191,6 +1192,11 @@ function BatchExport(props: { assets: Asset[]; onClose: () => void }) {
   const [profile, setProfile] = useState("godot");
   const [folder, setFolder] = useState("");
   const [busy, run] = useBusy();
+  // research 21's 2D-3: 2D assets only: their sprites into one atlas instead of an export each
+  const all2d = props.assets.length > 1 && props.assets.every((a) => a.kind === "2d");
+  const [atlas, setAtlas] = useState(false);
+  const [atlasName, setAtlasName] = useState("atlas");
+  const atlasOk = /^[A-Za-z0-9_-]{1,64}$/.test(atlasName.trim());
   // which version of each asset the export takes, shown before it runs (UX-10: a starred one picked silently surprised)
   const [plan, setPlan] = useState<{ name: string; ok: boolean; text: string }[] | null>(null);
   useEffect(() => {
@@ -1198,8 +1204,8 @@ function BatchExport(props: { assets: Asset[]; onClose: () => void }) {
     Promise.all(
       props.assets.map(async (a) => {
         try {
-          const pick = exportPick((await api.asset(a.id)).versions);
-          if (!pick) return { name: a.name, ok: false, text: "skipped, nothing prepared to export yet" };
+          const pick = (atlas ? sheetPick : exportPick)((await api.asset(a.id)).versions);
+          if (!pick) return { name: a.name, ok: false, text: atlas ? "skipped, no pixel art or sprites yet" : "skipped, nothing prepared to export yet" };
           if (pick.restricted) return { name: a.name, ok: false, text: `skipped, ${SKIPS.restricted}` };
           return { name: a.name, ok: true, text: `${label(pick)} ${pick.version.slice(0, 3)}${pick.starred ? " (starred)" : ""}` };
         } catch (e) {
@@ -1210,7 +1216,7 @@ function BatchExport(props: { assets: Asset[]; onClose: () => void }) {
     return () => {
       live = false;
     };
-  }, [props.assets.map((a) => a.id).join(" ")]);
+  }, [props.assets.map((a) => a.id).join(" "), atlas]);
   const [now, setNow] = useState("");
   const [out, setOut] = useState<{ ok: boolean; text: string }[] | null>(null);
   const start = () =>
@@ -1224,6 +1230,25 @@ function BatchExport(props: { assets: Asset[]; onClose: () => void }) {
       }
       const items: { asset_id: string; version: string }[] = [];
       const nameOf = (id: string) => props.assets.find((a) => a.id === id)?.name ?? id;
+      if (atlas) {
+        for (const a of props.assets) {
+          const pick = sheetPick((await api.asset(a.id)).versions);
+          if (pick) items.push({ asset_id: a.id, version: pick.version });
+          else lines.push({ ok: false, text: `${a.name}: skipped, no pixel art or sprites yet` });
+        }
+        setNow("Packing the atlas");
+        try {
+          const r = await api.exportAtlas(folder.trim(), atlasName.trim(), items);
+          for (const p of r.packed) lines.push({ ok: true, text: `${nameOf(p.asset_id)}: in the atlas` });
+          for (const k of r.skipped) lines.push({ ok: false, text: `${nameOf(k.asset_id)}: skipped, ${SKIPS[k.reason] ?? k.reason}` });
+          if (r.dir) lines.push({ ok: true, text: `${r.files.length} files in ${r.dir}` });
+        } catch (e) {
+          lines.push({ ok: false, text: `Atlas failed: ${explain(e)}` });
+        }
+        setNow("");
+        setOut(lines);
+        return;
+      }
       for (const [i, a] of props.assets.entries()) {
         setNow(`Exporting ${a.name} (${i + 1} of ${props.assets.length})`);
         try {
@@ -1290,7 +1315,21 @@ function BatchExport(props: { assets: Asset[]; onClose: () => void }) {
         </ul>
       )}
       <p className="muted">Textures and materials export as map sets with metadata and credits. The destination below applies to models.</p>
-      <div className="dests" hidden={props.assets.every((a) => a.kind === "texture")}>
+      {all2d && (
+        <div className="row">
+          <label className="choice">
+            <input type="checkbox" checked={atlas} onChange={(e) => setAtlas(e.target.checked)} />
+            <span>One atlas for all of them: shared pages, a Godot SpriteFrames for each and a json for other engines</span>
+          </label>
+          {atlas && (
+            <label>
+              Atlas name
+              <input type="text" aria-label="Atlas name" value={atlasName} onChange={(e) => setAtlasName(e.target.value)} />
+            </label>
+          )}
+        </div>
+      )}
+      <div className="dests" hidden={atlas || props.assets.every((a) => a.kind === "texture")}>
         {EXPORTS.map((e) => (
           <label key={e.id} className="choice">
             <input type="radio" name="batch-profile" checked={profile === e.id} onChange={() => setProfile(e.id)} />
@@ -1303,8 +1342,8 @@ function BatchExport(props: { assets: Asset[]; onClose: () => void }) {
         <input type="text" aria-label="Folder" placeholder="C:\Games\MyGame\assets" value={folder} onChange={(e) => setFolder(e.target.value)} />
       </label>
       <div className="row">
-        <button className="primary" disabled={busy || !folder.trim()} onClick={start}>
-          Export and copy
+        <button className="primary" disabled={busy || !folder.trim() || (atlas && !atlasOk)} onClick={start}>
+          {atlas ? "Pack and save" : "Export and copy"}
         </button>
         {now && (
           <span className="muted" role="status">

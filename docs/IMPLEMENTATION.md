@@ -3194,8 +3194,10 @@ Research 21 (2026-12-03) plans the 2D side as a workflow of its own (2D-1 … 2D
   `_atlas.write_set`: each frame trimmed to what is opaque in it, packed, a Godot `SpriteFrames` per asset whose
   AtlasTextures put each trimmed frame back by its `margin` (`_engine2d.godot_sprite_frames` takes pages and
   margins; one sheet without margins writes what it did), a plain json, the credits of every chain. Agents:
-  `export_atlas`, and the `export` tool's description now names the 2D collision. Skipped (ponytail): the UI (a
-  Library selection's "Export as one atlas") → next, with the Library's batch-export flow; Paper2D's per-page
+  `export_atlas`, and the `export` tool's description now names the 2D collision. UI: the Library's batch export
+  of 2D assets only offers "One atlas for all of them" with its name (`BatchExport`; each asset's newest starred
+  sheet, else its newest: `workflow.sheetPick`), one `/api/export/atlas` call, the same result list; smoke test
+  "Library: 2D assets packed into one atlas", not run. Skipped (ponytail): Paper2D's per-page
   `.paper2dsprites` → when an Unreal project needs the set atlas (the json has it all); equal frames packed twice →
   dedupe when an atlas runs to more pages. Tests `tests/test_atlas.py` (trim, margins, pages, json, an empty frame;
   the endpoint's packing, restricted, exists, bad name, bad page, an asset twice, a version without a sheet, all
