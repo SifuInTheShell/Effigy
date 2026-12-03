@@ -843,7 +843,9 @@ def export(
 ) -> dict:
     """Use this to export a version for godot|unreal|unity|web|print|obj, or a sprite sheet (pixelize,
     sprites) for godot-2d|unreal-2d, or profile textures for a standalone/model material ZIP and individual maps.
-    options: lods, collision; textures takes material (slot index). Includes CREDITS.txt + LICENSES.json. to_folder: an existing absolute directory; the files are
+    options: lods, collision; textures takes material (slot index). For a sprite sheet, collision traces its
+    outline (default on for one frame, a prop; off for an animation): godot-2d's scene becomes a StaticBody2D
+    with a CollisionPolygon2D, unreal-2d gets <asset>.collision.json. Includes CREDITS.txt + LICENSES.json. to_folder: an existing absolute directory; the files are
     also copied into a new <asset>_<profile> folder in it (an existing one is refused). Returns {status,
     version, files}, or running + job_id."""
     target = None
@@ -901,6 +903,20 @@ def export(
             ) from None
         files = [str(d) for d in dests]
     return out | {"files": files}
+
+
+@server.tool(annotations=ADD)
+def export_atlas(items: list[dict], to_folder: str, name: str, page: int = 2048) -> dict:
+    """Use this to put several 2D assets' sprites into one texture atlas for a game (a set: a level's props, a
+    cast of characters). items: [{"asset_id", "version"}], one version an asset, each pixel art or sprites (a
+    sheet: pixelize, sprites). Every frame is trimmed to what is opaque in it and packed onto shared pages of up
+    to `page` px (256-4096); written into a new <to_folder>/<name>_atlas/ (an existing absolute directory; an
+    existing atlas folder is refused): <name>_<k>.png pages, <asset>.tres per asset (a Godot SpriteFrames on the
+    pages), <name>.json (every frame's page, place, trim and duration, and the tags) for other engines, README.txt,
+    CREDITS.txt, LICENSES.json. Restricted versions are left out (listed in skipped). Returns {dir, files,
+    packed, skipped}."""
+    body = {"folder": to_folder, "name": name, "items": items, "page": page}
+    return api("POST", "/api/export/atlas", body)
 
 
 # --- Blender ----------------------------------------------------------------------------------

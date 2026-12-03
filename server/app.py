@@ -170,6 +170,20 @@ def export_copy(body: ExportCopy):
     return library.export_copy(body.folder, [(i.asset_id, i.version) for i in body.items])
 
 
+class ExportAtlas(BaseModel):
+    folder: str
+    name: str
+    items: list[ExportItem]
+    page: int = 2048
+
+
+@app.post("/api/export/atlas")
+def export_atlas(body: ExportAtlas):
+    """Research 21's 2D-3: several assets' sprites in one atlas, into a new `<folder>/<name>_atlas/`."""
+    items = [(i.asset_id, i.version) for i in body.items]
+    return library.export_atlas(body.folder, body.name, items, body.page)
+
+
 class VersionPatch(BaseModel):
     starred: bool | None = None
     label: str | None = None

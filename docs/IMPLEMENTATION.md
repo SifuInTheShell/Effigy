@@ -313,6 +313,7 @@ All under `http://127.0.0.1:8000` (the port: Setup, App address, or EFFIGY_PORT;
 | GET | `/api/assets/{id}/versions/{v}/turntable` | → animated WebP (M42): the model turning once, 24 frames of 256², 67 ms each, looping; cached as `_turn.webp` in the version folder; a `validate` or `export` version shows the version it was made from; 400 `nothing_to_show` (no model) |
 | GET | `/api/assets/{id}/turntable` | → the same for the version the asset's thumbnail shows when that is a model (M42), `Cache-Control: no-cache`; 404 `not_found` (no model) |
 | POST | `/api/export/copy` | `{"folder", "items": [{"asset_id", "version"}]}` (each an `export` version) → `{"copied": [{"asset_id", "version", "dir", "files"}], "skipped": [{"asset_id", "version", "reason"}]}` (M42): each export's files into a new `<folder>/<asset_id>_<profile>/`; an existing one is skipped (`exists`), never overwritten; a failed copy leaves no folder (`failed: …`); 400 `bad_path` (not an existing absolute folder), 400 `bad_params` (no items, or not an export version), 404 unknown asset or version |
+| POST | `/api/export/atlas` | `{"folder", "name", "items": [{"asset_id", "version"}], "page"?: 2048}` (each a 2D sheet version: `sheet` and `data` outputs; one an asset) → `{"dir", "files", "packed": [{"asset_id", "version"}], "skipped": [{"asset_id", "version", "reason"}]}` (research 21's 2D-3): the frames trimmed and packed into one atlas in a new `<folder>/<name>_atlas/` (`steps/_atlas.write_set`: `<name>_<k>.png` pages, `<asset_id>.tres` Godot `SpriteFrames` per asset, `<name>.json`, `README.txt`) with `CREDITS.txt` and `LICENSES.json` over every packed version's chain; restricted versions left out (`restricted`), all of them: `{"dir": null, …}`; a failed write leaves no folder; 400 `bad_path` (as `/api/export/copy`), 400 `exists` (the folder is there), 400 `bad_params` (a name not 1-64 of `A-Za-z0-9_-`, `page` not 256-4096 by powers of two, an asset twice, a version without a sheet, a frame larger than a page), 400 `failed` (a component without a `licenses.yaml` row), 404 unknown asset or version |
 | POST | `/api/import/batch` | `{"source", "only"?, "limit"?, "license"?, "dry_run"?}` → `{"batch_id", "items": n}`, or with `dry_run` `{"items": [{"file", "name", "tags", "library", "source_key", "license", "restricted", "action": "new"\|"update"\|"skip", "reason"?, "asset_id"?}]}` (research 18): `source` the absolute path of a folder (every model file under it but a `.gltf` and anything hidden: name = the file's stem, tags = its subfolders, `library` = the folder's name, `source_key` = its relative path) or of an `effigy-import/1` (`{"schema", "defaults"?, "items": [{"file" (relative to it), "name"?, "tags"?, "category"?, "source"?, "license"?, "restricted"?, "library"?, "rig"? (2026-11-12: true keeps a known skeleton)}]}`) or `parkour-asset-library/1` file; `license` the licence of items that name none (a folder's: all); `only` keeps items whose name or source key contains one of the words, `limit` the first n; each item: an asset (new, or for `update` the one its `origin` names), the file copied in as an `upload` (restricted unless its licence is `CC0-1.0`, `MIT`, `Apache-2.0` or `own` (the user's own work), or `restricted: false`), tags (category + tags fitted to M42's rule), then `import_model` `{"rig": false}` (`true` for an item with `"rig": true`), one item at a time and one batch at a time; `skip` `reason`: `exists` (same library, source key and SHA-256) or `missing`; 400 `bad_path`, `bad_manifest`; 409 `missing_env` (not for `dry_run`) when `.venv-ml` or Blender is missing, before anything is created |
 | GET | `/api/import/batch/{id}` | → `{"batch_id", "source", "status": "running"\|"done"\|"cancelled", "counts": {status: n}, "items": [… "status": "queued"\|"running"\|"done"\|"skipped"\|"failed"\|"cancelled", "job_id"?, "version"?, "error"?]}`; in memory: gone after a restart; SSE `batch` carries the same on each item's start and at the end |
 | POST | `/api/import/batch/{id}/cancel` | → `{"ok": true}`: the running item's job cancelled, the rest not started |
@@ -407,7 +408,8 @@ Every request must name `127.0.0.1`, `localhost` or `[::1]` as its Host (else 40
   extended): `list_assets`, `get_asset`, `get_version`, `describe_steps`, `look`, `read_file`, `job_status`,
   `fit_check` (read-only); `create_asset`, `import_file`, `run_step`, `cancel_job`, `validate`, `export`,
   `open_in_blender`, `pull_from_blender`. Library organising (2026-11-12): `update_asset(asset_id, name?, folder?, tags?, archived?)` (PATCH, only what is given) and `move_folder(folder, to="")` (everything under `folder` to `to`, the structure below kept; `to=""` removes the folder, nothing is deleted); `list_assets(folder=)` lists a folder and those inside it and returns `folders`. Batch import (research 18): `import_batch(source, only, limit, license, dry_run)`
-  and `batch_status(batch_id, wait_s)` (read-only), over `/api/import/batch`. Every tool carries correct `readOnlyHint`/`destructiveHint`/
+  and `batch_status(batch_id, wait_s)` (read-only), over `/api/import/batch`. Research 21's 2D-3 (2026-12-03): `export_atlas(items, to_folder, name,
+  page=2048)` over `/api/export/atlas`. Every tool carries correct `readOnlyHint`/`destructiveHint`/
   `idempotentHint` annotations and a description that starts with when to use it. Mistakes the agent can fix
   come back as tool errors (`ToolError`, "code: message, how to fix"), never as protocol errors.
 - Long jobs: a tool that starts a job waits at most `wait_s` (default 40, at most 45: Codex's 60 s tool timeout),
@@ -3186,9 +3188,18 @@ Research 21 (2026-12-03) plans the 2D side as a workflow of its own (2D-1 … 2D
   §5). The smoke tests' stage names updated; not run (no npm or Playwright on that machine).
 - **2D-3 The atlas, part 1** (2026-12-03, `2d-atlas`): `steps/_atlas.pack` (MaxRects, best short side fit, no
   rotation, an edge bleed and a gap per picture, pages of up to 2048 px cropped to powers of two, deterministic);
-  `tests/test_atlas.py`, not run. Part 2, the set's export (a library folder's 2D assets into one atlas, Godot
-  `AtlasTexture`s and `SpriteFrames` into its pages, Paper2D's json): to come, a contract change (§3.5's API and
-  the export row).
+  `tests/test_atlas.py`, not run.
+- **2D-3 The atlas, part 2** (2026-12-03, `2d-atlas`; a contract change: §3.5 `POST /api/export/atlas`, §3.7
+  `export_atlas`): `library.export_atlas` (the destination checks shared with `export_copy` as `_outside`) and
+  `_atlas.write_set`: each frame trimmed to what is opaque in it, packed, a Godot `SpriteFrames` per asset whose
+  AtlasTextures put each trimmed frame back by its `margin` (`_engine2d.godot_sprite_frames` takes pages and
+  margins; one sheet without margins writes what it did), a plain json, the credits of every chain. Agents:
+  `export_atlas`, and the `export` tool's description now names the 2D collision. Skipped (ponytail): the UI (a
+  Library selection's "Export as one atlas") → next, with the Library's batch-export flow; Paper2D's per-page
+  `.paper2dsprites` → when an Unreal project needs the set atlas (the json has it all); equal frames packed twice →
+  dedupe when an atlas runs to more pages. Tests `tests/test_atlas.py` (trim, margins, pages, json, an empty frame;
+  the endpoint's packing, restricted, exists, bad name, bad page, an asset twice, a version without a sheet, all
+  restricted), not run here.
 
 Pictures, pixel art, sprite sheets from the 3D characters, parallax layers, tiles, an in-app pixel editor and
 2D exports for Godot; everything local, no video models, no external editor (owner, 2026-10-12). The §3.2 rows

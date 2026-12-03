@@ -314,3 +314,11 @@ owner remove it). The result lists the absolute paths. Export the **checked** ve
   "godot-2d")` writes a SpriteFrames `.tres` and an AnimatedSprite2D `.tscn` (drop it into a scene; README.txt has the
   pixel-perfect settings), `"unreal-2d"` a Paper2D `.paper2dsprites`. A move that does not end where it began plays
   once. Parallax layers, tiles and the in-app editor follow.
+- Collision (research 21's 2D-2): a one-frame sheet (a prop) is exported with its outline traced from its opaque
+  pixels: godot-2d's `.tscn` root is a StaticBody2D with the sprite and a CollisionPolygon2D (change the body's type
+  in Godot as the game needs), unreal-2d adds `<asset>.collision.json`. An animation has none unless
+  `options={"collision": true}`; `{"collision": false}` leaves a prop's out.
+- A set in one atlas (2D-3): `export_atlas([{"asset_id", "version"}, ...], to_folder, name)` packs the sheets of
+  several 2D assets (one version each) into shared pages, each frame trimmed, with a Godot SpriteFrames per asset
+  and a json for other engines, in a new `<to_folder>/<name>_atlas/`. Use it for a level's props or a cast of
+  characters; the per-asset `export` stays for one sprite with its scene.

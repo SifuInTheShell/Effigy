@@ -3,6 +3,8 @@ MaxRects (best short side fit, no rotation), each with an edge bleed (its border
 filtering at its edge never reads a neighbour) and a gap; a page is cropped to the smallest power of two that
 holds what is on it."""
 
+import json
+
 import numpy as np
 from PIL import Image
 
@@ -91,3 +93,63 @@ def pack(
             canvas[y - bleed : y - bleed + a.shape[0], x - bleed : x - bleed + a.shape[1]] = a
         pages.append(Image.fromarray(canvas, "RGBA"))
     return pages, places
+
+
+def write_set(
+    sheets: list[tuple[str, Image.Image, dict]], out, name: str, page: int = 2048
+) -> list[str]:
+    """Research 21's 2D-3: the frames of several sprite sheets ((asset, sheet, its Aseprite json-array data)),
+    each trimmed to what is opaque in it, packed into one atlas in the folder `out`: `<name>_<k>.png` pages,
+    `<asset>.tres` per sheet (a Godot `SpriteFrames` on the pages, a trimmed frame put back in place by its
+    AtlasTexture's margin), `<name>.json` (every frame's page, place, trim and duration, and the tags). Returns
+    the files written. ponytail: equal frames are packed twice, dedupe when a set's atlas runs to more pages."""
+    from steps import _engine2d
+
+    pictures, owner = [], []
+    for asset, sheet, data in sheets:
+        rgba = sheet.convert("RGBA")
+        for k, f in enumerate(data["frames"]):
+            r = f["frame"]
+            cell = rgba.crop((r["x"], r["y"], r["x"] + r["w"], r["y"] + r["h"]))
+            # an empty frame keeps one clear pixel
+            box = cell.getchannel("A").getbbox() or (0, 0, 1, 1)
+            pictures.append(cell.crop(box))
+            owner.append((asset, k, box))
+    pages, places = pack(pictures, page)
+    files = [f"{name}_{p}.png" for p in range(len(pages))]
+    for f, im in zip(files, pages, strict=True):
+        im.save(out / f)
+    plain = {"pages": list(files), "assets": {}}
+    for asset, _, data in sheets:
+        rows, godot = [], []
+        for i in (i for i, o in enumerate(owner) if o[0] == asset):
+            _, k, (x0, y0, x1, y1) = owner[i]
+            p, x, y = places[i]
+            full, ms = data["frames"][k]["frame"], data["frames"][k]["duration"]
+            rect = {"x": x, "y": y, "w": x1 - x0, "h": y1 - y0}
+            source = {"x": x0, "y": y0, "w": full["w"], "h": full["h"]}
+            rows.append({"page": p, "frame": rect, "source": source, "duration": ms})
+            margin = [x0, y0, full["w"] - rect["w"], full["h"] - rect["h"]]
+            godot.append({"frame": rect, "duration": ms, "page": p, "margin": margin})
+        tags = data["meta"].get("frameTags", [])
+        plain["assets"][asset] = {"frames": rows, "frameTags": tags}
+        tres = _engine2d.godot_sprite_frames({"frames": godot, "meta": data["meta"]}, files[:])
+        (out / f"{asset}.tres").write_text(tres, encoding="utf-8")
+        files.append(f"{asset}.tres")
+    (out / f"{name}.json").write_text(json.dumps(plain, indent=1), encoding="utf-8")
+    assets = ", ".join(a for a, _, _ in sheets)
+    readme = ATLAS_README.format(name=name, pages=len(pages), assets=assets)
+    (out / "README.txt").write_text(readme, encoding="utf-8")
+    return [*files, f"{name}.json", "README.txt"]
+
+
+ATLAS_README = """{name}: one atlas of {pages} page(s) for {assets} (Effigy's set export)
+
+Godot 4: copy this folder into your project. Each <asset>.tres is a SpriteFrames whose frames lie on the shared
+pages {name}_<k>.png: set it on an AnimatedSprite2D (for pixel art, Nearest filtering and the pixel-perfect
+project settings of a godot-2d export's README). The frames were trimmed to what is opaque in them; their
+AtlasTexture margins put each one back where it stood in its sprite, so the sprites play as they did.
+
+Other engines: {name}.json lists every frame: its page, its place on it ("frame"), where that sat in the full
+frame and the full frame's size ("source"), its milliseconds, and each sprite's tags (Aseprite's frameTags).
+"""

@@ -35,23 +35,28 @@ def feet_row(sheet: Image.Image, data: dict) -> int:
     return low
 
 
-def godot_sprite_frames(data: dict, sheet_file: str) -> str:
+def godot_sprite_frames(data: dict, sheet_file: str | list[str]) -> str:
     """A Godot 4 `SpriteFrames` .tres: one AtlasTexture per frame on the sheet (a path beside the .tres), one
     animation per tag. Its speed is the most common frame's fps; a longer frame keeps its time as a relative
-    `duration` (Aseprite's per-frame milliseconds, as Godot's own Aseprite importers map them)."""
+    `duration` (Aseprite's per-frame milliseconds, as Godot's own Aseprite importers map them). Research 21's
+    2D-3, an atlas of a set: `sheet_file` its pages, a frame's `page` the one it is on, and a trimmed frame's
+    `margin` [x, y, w, h] (where its region sat in the full frame, the size it lost) puts it back in place."""
     frames = data["frames"]
+    pages = [sheet_file] if isinstance(sheet_file, str) else sheet_file
+    texture = '[ext_resource type="Texture2D" path="{}" id="{}_sheet"]'
     lines = [
-        f'[gd_resource type="SpriteFrames" load_steps={len(frames) + 2} format=3]',
+        f'[gd_resource type="SpriteFrames" load_steps={len(frames) + len(pages) + 1} format=3]',
         "",
-        f'[ext_resource type="Texture2D" path="{sheet_file}" id="1_sheet"]',
+        *(texture.format(f, k + 1) for k, f in enumerate(pages)),
         "",
     ]
     for i, f in enumerate(frames):
         r = f["frame"]
         lines += [
             f'[sub_resource type="AtlasTexture" id="AtlasTexture_{i}"]',
-            'atlas = ExtResource("1_sheet")',
+            f'atlas = ExtResource("{f.get("page", 0) + 1}_sheet")',
             f"region = Rect2({r['x']}, {r['y']}, {r['w']}, {r['h']})",
+            *([f"margin = Rect2({', '.join(map(str, f['margin']))})"] if "margin" in f else []),
             "",
         ]
     anims = []

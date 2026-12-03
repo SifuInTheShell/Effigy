@@ -296,14 +296,20 @@ def update_asset(
     return asset
 
 
-def export_copy(folder: str, items: list[tuple[str, str]]) -> dict:
-    """Each export version's files into a new `<folder>/<asset>_<profile>/` (M42); never overwrites,
-    restricted versions are not copied out, a failed copy leaves no folder."""
+def _outside(folder: str) -> Path:
+    """An export's destination: an existing absolute folder, not the library nor inside it."""
     dest = Path(folder)
     if not dest.is_absolute() or not dest.is_dir():
         raise ApiError(400, "bad_path", f"{folder!r} is not an existing absolute folder")
     if (r := root().resolve()) == dest.resolve() or r in dest.resolve().parents:
         raise ApiError(400, "bad_path", "export outside the library, not into it")
+    return dest
+
+
+def export_copy(folder: str, items: list[tuple[str, str]]) -> dict:
+    """Each export version's files into a new `<folder>/<asset>_<profile>/` (M42); never overwrites,
+    restricted versions are not copied out, a failed copy leaves no folder."""
+    dest = _outside(folder)
     plan = []
     for asset_id, version in items:
         meta = _read(version_dir(asset_id, version) / "meta.json")
@@ -339,6 +345,71 @@ def export_copy(folder: str, items: list[tuple[str, str]]) -> dict:
                 row | {"dir": str(target), "files": sorted(p.name for p in target.iterdir())}
             )
     return {"copied": copied, "skipped": skipped}
+
+
+ATLAS_PAGES = (256, 512, 1024, 2048, 4096)
+
+
+def export_atlas(folder: str, name: str, items: list[tuple[str, str]], page: int = 2048) -> dict:
+    """Research 21's 2D-3: the frames of several assets' 2D versions (pixel art, sprites: a sheet and its data),
+    one version an asset, trimmed and packed into one atlas in a new `<folder>/<name>_atlas/`
+    (steps/_atlas.write_set) with CREDITS.txt and LICENSES.json over every version's chain. Never overwrites,
+    restricted versions are left out (as `export_copy` leaves them), a failed write leaves no folder."""
+    from PIL import Image
+
+    from steps import _atlas
+    from steps import export as ex
+    from steps._common import StepError
+
+    dest = _outside(folder)
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name):
+        raise ApiError(400, "bad_params", "name: 1-64 letters, digits, _ or -")
+    if page not in ATLAS_PAGES:
+        raise ApiError(400, "bad_params", f"page must be one of {list(ATLAS_PAGES)}")
+    target = dest / f"{name}_atlas"
+    if target.exists():
+        raise ApiError(400, "exists", f"{target} exists: pick another name or remove it yourself")
+    sheets, names, packs, packed, skipped = [], [], [], [], []
+    for asset_id, version in items:
+        row = {"asset_id": asset_id, "version": version}
+        if any(r["asset_id"] == asset_id for r in packed + skipped):
+            raise ApiError(400, "bad_params", f"{asset_id}: one version an asset")
+        d = version_dir(asset_id, version)
+        meta = _read(d / "meta.json")
+        outs = meta.get("outputs") or {}
+        if "sheet" not in outs or "data" not in outs:
+            raise ApiError(400, "bad_params", f"{asset_id}/{version} is not pixel art or sprites")
+        if meta.get("restricted"):
+            skipped.append(row | {"reason": "restricted"})
+            continue
+        data = json.loads((d / outs["data"]).read_text(encoding="utf-8"))
+        sheets.append((asset_id, Image.open(d / outs["sheet"]), data))
+        names += meta.get("licenses") or []
+        packs += ex.pack_rows(d)
+        packed.append(row)
+    if not sheets:
+        return {"dir": None, "files": [], "packed": [], "skipped": skipped}
+    rows = yaml.safe_load((ex.ROOT / "licenses.yaml").read_text(encoding="utf-8"))
+    try:
+        text, used = ex.credits(names, rows + packs)
+    except StepError as e:
+        raise ApiError(400, "failed", str(e)) from None
+    tmp = Path(tempfile.mkdtemp(dir=dest, prefix="."))  # ours alone: safe to remove
+    try:
+        out = tmp / "x"
+        out.mkdir()
+        try:
+            files = _atlas.write_set(sheets, out, name, page)
+        except ValueError as e:  # a frame larger than a page
+            raise ApiError(400, "bad_params", str(e)) from None
+        (out / "CREDITS.txt").write_text(text, encoding="utf-8")
+        licences = {"restricted": False, "components": used}
+        (out / "LICENSES.json").write_text(json.dumps(licences, indent=2), encoding="utf-8")
+        out.rename(target)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    files = [*files, "CREDITS.txt", "LICENSES.json"]
+    return {"dir": str(target), "files": files, "packed": packed, "skipped": skipped}
 
 
 def update_version(
