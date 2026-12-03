@@ -93,18 +93,19 @@ def _track(i: int, path: str, times: list[float], values: list[str]) -> list[str
     ]
 
 
-def scene(rig: dict, name: str, page: str, rects: dict[str, tuple[int, int, int, int]]) -> str:
-    """The `.tscn` of `rig`, its pictures on the atlas page `page` at `rects` (image path → x, y, w, h)."""
+def scene(rig: dict, name: str, pages: list[str], rects: dict[str, tuple[int, int, int, int, int]]) -> str:
+    """The `.tscn` of `rig`, its pictures on the atlas `pages` at `rects` (image path → page, x, y, w, h)."""
     images = sorted({a["image"] for atts in rig.get("attachments", {}).values() for a in atts.values() if "image" in a})
     blends = sorted({s.get("blend", "normal") for s in rig["slots"]} & BLEND_MODE.keys())
     animations = list(rig.get("animations", {}))
-    lines = [f"[gd_scene load_steps={2 + len(images) + len(blends) + len(animations) + bool(animations)} format=3]", ""]
-    lines += [f'[ext_resource type="Texture2D" path="{page}" id="1_page"]', ""]
+    steps = 1 + len(pages) + len(images) + len(blends) + len(animations) + bool(animations)
+    lines = [f"[gd_scene load_steps={steps} format=3]", ""]
+    lines += [f'[ext_resource type="Texture2D" path="{f}" id="{k + 1}_page"]' for k, f in enumerate(pages)] + [""]
     tex = {}
     for k, image in enumerate(images):
         tex[image] = f"AtlasTexture_{k}"
-        x, y, w, h = rects[image]
-        lines += [f'[sub_resource type="AtlasTexture" id="{tex[image]}"]', 'atlas = ExtResource("1_page")']
+        page, x, y, w, h = rects[image]
+        lines += [f'[sub_resource type="AtlasTexture" id="{tex[image]}"]', f'atlas = ExtResource("{page + 1}_page")']
         lines += [f"region = Rect2({x}, {y}, {w}, {h})", ""]
     for blend in blends:
         lines += [f'[sub_resource type="CanvasItemMaterial" id="Material_{blend}"]', f"blend_mode = {BLEND_MODE[blend]}", ""]

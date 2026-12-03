@@ -334,7 +334,8 @@ owner remove it). The result lists the absolute paths. Export the **checked** ve
   stack (a word's letters or a row of cards, split where a column is fully clear: each piece plays the clips in
   turn; no shine).
   `run_step(asset, <rig version>, "clips2d", {"clips": [...], "replace": false})` changes a rig's clips on the same
-  art.
+  art. An animated background (SP3): `run_step(asset, <layers version>, "rig2d", {"kind": "background"})`, a bone
+  per parallax layer and the `ambient` clip (8 s looping, near layers sway more than far ones); the same exports.
 - Terrain tilesets (research 21's 2D-5): from two seamless tiles of one asset (`concepts` op `tile`, twice),
   `run_step(asset, <tile version>, "tileset", {"other": "<the other tile's version>", "names": ["grass", "dirt"]})`
   makes the 16 Match Corners tiles (`other` null: the tile's edge against nothing); its report says whether every

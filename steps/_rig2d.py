@@ -159,9 +159,10 @@ def slot_color(rig: dict, animation: str | None, slot: dict, t: float) -> list[f
 def render(
     rig: dict, pictures: dict, animation: str | None, t: float, size: tuple[int, int], origin: tuple[float, float],
     nearest: bool = False,
+    zoom: float = 1.0,
 ):
     """The pose at time `t` drawn on a clear canvas of `size`, the rig's origin at the canvas pixel `origin` (y
-    down): every slot in draw order, its region mapped through its bone's world transform (Pillow's affine,
+    down), `zoom` canvas pixels a rig pixel (a background's preview draws smaller): every slot in draw order, its region mapped through its bone's world transform (Pillow's affine,
     inverted), tinted by the slot's colour, blended normal (over) or additive (added, its alpha as weight);
     multiply and screen draw normal here; a clipping polygon masks the slots after it through its end.
     `pictures`: image path → RGBA Image. The preview's frames."""
@@ -170,7 +171,8 @@ def render(
 
     bones = world(rig, local_pose(rig, animation, t))
     canvas = np.zeros((size[1], size[0], 4), np.float32)
-    to_world = np.array([[1, 0, -origin[0]], [0, -1, origin[1]], [0, 0, 1]], np.float64)
+    z = zoom
+    to_world = np.array([[1 / z, 0, -origin[0] / z], [0, -1 / z, origin[1] / z], [0, 0, 1]], np.float64)
 
     def m3(m):
         return np.array([[m[0], m[1], m[4]], [m[2], m[3], m[5]], [0, 0, 1]], np.float64)
@@ -191,10 +193,10 @@ def render(
                 clip = clip_end = None
             continue
         pic = pictures[a["image"]]
-        to_image = np.array([[1, 0, a["width"] / 2], [0, -1, a["height"] / 2], [0, 0, 1]], np.float64)
+        to_image = np.array([[z, 0, a["width"] * z / 2], [0, -z, a["height"] * z / 2], [0, 0, 1]], np.float64)
         place = m3(matrix(a.get("x", 0), a.get("y", 0), a.get("rotation", 0), 1, 1))
         t3 = to_image @ np.linalg.inv(place) @ np.linalg.inv(m3(bones[s["bone"]])) @ to_world
-        pic = pic.resize((max(1, round(a["width"])), max(1, round(a["height"]))))
+        pic = pic.resize((max(1, round(a["width"] * z)), max(1, round(a["height"] * z))))
         mode = Image.Resampling.NEAREST if nearest else Image.Resampling.BILINEAR
         layer = np.asarray(pic.transform(size, Image.Transform.AFFINE, tuple(t3[:2].ravel()), mode), np.float32)
         layer = layer / 255 * np.array(color, np.float32)

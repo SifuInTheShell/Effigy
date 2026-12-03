@@ -118,7 +118,7 @@ def test_spine_json_and_atlas():
 
 def test_godot_scene_bakes_every_clip():
     rig = rig2d.build(Image.new("RGBA", (30, 40), (1, 2, 3, 255)), False, rig2d._params({"size": 0}), "x")[0]
-    tscn = _godot2d.scene(rig, "cherry", "cherry.png", {"parts/body.png": (2, 2, 30, 40)})
+    tscn = _godot2d.scene(rig, "cherry", ["cherry.png"], {"parts/body.png": (0, 2, 2, 30, 40)})
     assert '[node name="Skeleton2D" type="Skeleton2D" parent="."]' in tscn
     assert '[node name="root" type="Bone2D" parent="Skeleton2D"]' in tscn
     assert '[node name="glow" type="Sprite2D" parent="Skeleton2D/root"]' in tscn and "blend_mode = 1" in tscn
@@ -197,7 +197,7 @@ def test_spine_and_godot_carry_the_clipping(monkeypatch):
     assert clip == {"type": "clipping", "end": "shine", "vertexCount": 4, "vertices": [-10, 10, 10, 10, 10, -10, -10, -10]}
     assert sk["skins"][0]["attachments"]["shine"]["shine"]["rotation"] == -_clips2d.SHINE_TILT
     assert sk["skeleton"]["width"] == 40  # the box is the regions', not the polygon's
-    tscn = _godot2d.scene(rig, "cherry", "cherry.png", {"parts/body.png": (2, 2, 40, 40), "parts/shine.png": (44, 2, 8, 62)})
+    tscn = _godot2d.scene(rig, "cherry", ["cherry.png"], {"parts/body.png": (0, 2, 2, 40, 40), "parts/shine.png": (0, 44, 2, 8, 62)})
     assert '[node name="clip" type="Polygon2D" parent="Skeleton2D/root"]\nz_index = 1\nclip_children = 1' in tscn
     assert "polygon = PackedVector2Array(-10, -10, 10, -10, 10, 10, -10, 10)" in tscn  # y down
     assert '[node name="shine" type="Sprite2D" parent="Skeleton2D/root/clip"]' in tscn
@@ -310,3 +310,65 @@ def test_a_stack_plays_each_clip_on_every_piece_in_turn():
     assert [s["name"] for s in _spine.skeleton(rig)["slots"]][:3] == ["body_0", "body_1", "body_2"]
     with pytest.raises(StepError):
         rig2d.build(word, False, rig2d._params({"size": 0, "template": "stack", "clips": ["shine"]}), "x")
+
+
+def _layers(root, name="030_layers"):
+    """A layers version (M55): an opaque far layer and a near one holding only its bottom half."""
+    d = root / name
+    d.mkdir(parents=True)
+    far = np.zeros((32, 64, 4), np.uint8)
+    far[:] = (40, 60, 200, 255)
+    near = np.zeros((32, 64, 4), np.uint8)
+    near[16:] = (30, 160, 30, 255)
+    Image.fromarray(far, "RGBA").save(d / "layer_0.png")
+    Image.fromarray(near, "RGBA").save(d / "layer_1.png")
+    layers = [{"file": "layer_0.png", "scroll_scale": 0.3, "share": 0.5}, {"file": "layer_1.png", "scroll_scale": 1.0, "share": 0.5}]
+    (d / "layers.json").write_text(json.dumps(layers))
+    outputs = {"layer_0": "layer_0.png", "layer_1": "layer_1.png", "layers": "layers.json"}
+    meta = {"version": name, "asset_id": "forest", "step": "layers", "licenses": [], "outputs": outputs}
+    (d / "meta.json").write_text(json.dumps(meta))
+    return d
+
+
+def test_a_background_sways_its_layers_by_depth_and_never_bares_an_edge(tmp_path):
+    from steps import clips2d
+
+    src, out = _layers(tmp_path), tmp_path / "040_rig2d"
+    out.mkdir()
+    r = rig2d.run("run", str(src), str(out), {"kind": "background"})
+    assert r["outputs"] == {"rig": "rig2d.json", "part_layer_0": "parts/layer_0.png", "part_layer_1": "parts/layer_1.png", "preview": "preview.webp", "report": "report.json"}
+    rig = json.loads((out / "rig2d.json").read_text())
+    assert _rig2d.validate(rig) == [] and rig["size"] == [64, 32] and rig["meta"]["scroll_scales"] == [0.3, 1.0]
+    near = rig["bones"][2]
+    assert (near["name"], near["x"], near["y"], near["scale_x"]) == ("layer_1", 32, 16, 1.04)  # 2 % of 64 px either way
+    ambient = rig["animations"]["ambient"]
+    move = ambient["bones"]["layer_1"]["translate"]
+    assert (ambient["duration"], ambient["loop"]) == (8.0, True) and move[0]["value"] == move[-1]["value"] == [-0.64, 0.0]
+    assert ambient["bones"]["layer_0"]["translate"][1]["value"] == [round(0.64 * 0.3, 2), 0.0]  # far layers move less
+    pictures = {f"parts/layer_{i}.png": Image.open(out / "parts" / f"layer_{i}.png").convert("RGBA") for i in range(2)}
+    for t in (0, 2, 4, 6):  # the frame stays covered at every point of the sway
+        frame = np.asarray(_rig2d.render(rig, pictures, "ambient", t, (64, 32), (0, 32)))
+        assert frame[..., 3].min() == 255, t
+    assert Image.open(out / "preview.webp").size == (64, 32)
+    again = tmp_path / "050_clips2d"
+    again.mkdir()
+    (out / "meta.json").write_text(json.dumps({"version": "040_rig2d", "step": "rig2d", "outputs": r["outputs"]}))
+    clips2d.run("run", str(out), str(again), {"clips": [{"name": "ambient", "duration": 12}]})
+    assert json.loads((again / "rig2d.json").read_text())["animations"]["ambient"]["duration"] == 12
+    for bad in ({"kind": "background", "clips": ["idle"]},):
+        with pytest.raises(StepError):
+            rig2d.run("run", str(src), str(tmp_path / "x"), bad)
+    with pytest.raises(StepError):
+        clips2d.run("run", str(out), str(tmp_path / "y"), {"clips": ["win"]})
+    with pytest.raises(StepError) as e:
+        rig2d.run("run", str(_picture(tmp_path / "p")), str(tmp_path / "z"), {"kind": "background"})
+    assert e.value.code == "missing_input"
+
+
+def test_godot_scene_takes_several_pages():
+    rig = rig2d.build(Image.new("RGBA", (30, 40), (1, 2, 3, 255)), False, rig2d._params({"size": 0, "clips": ["idle"]}), "x")[0]
+    rig["attachments"]["glow"]["glow"]["image"] = "parts/glow.png"  # a second picture, on the second page
+    tscn = _godot2d.scene(rig, "cherry", ["cherry_0.png", "cherry_1.png"], {"parts/body.png": (0, 2, 2, 30, 40), "parts/glow.png": (1, 2, 2, 30, 40)})
+    assert '[ext_resource type="Texture2D" path="cherry_1.png" id="2_page"]' in tscn
+    glow = tscn.split('[sub_resource type="AtlasTexture" id="AtlasTexture_1"]')[1]
+    assert glow.lstrip().startswith('atlas = ExtResource("2_page")')

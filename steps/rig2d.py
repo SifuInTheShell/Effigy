@@ -13,8 +13,16 @@ clip), key}. A symbol: one root bone at its anchor, a slot `body` with the pictu
 an additive slot `glow` with the same picture, clear in the setup pose, that the wins' flashes light. The `shine`
 clip (SP2) adds a slot `clip` (a clipping polygon: the picture's outline, the largest island) and, on a bone
 `shine`, an additive slot `shine` (a soft upright band leaning `_clips2d.SHINE_TILT` degrees, clear in the setup
-pose) that sweeps across inside it. The exports: `export` profiles `spine` and `godot-skeleton2d`; `clips2d`
-changes the clips of a rig without making it again.
+pose) that sweeps across inside it.
+
+kind background (SP3), on a `layers` version (M55's parallax layers): the root at the picture's bottom left, a
+bone and slot `layer_<i>` per layer far to near, each over-scaled by its largest `ambient` drift so a sway never
+shows its edge; `meta.scroll_scales` keeps the layers' scroll scales for an engine's own parallax. Clips:
+`ambient` (8 s, a looping camera sway); the size and template are the picture's own (params ignored). ponytail:
+`sway` (meshes and weights) and `flicker` (a light layer) are SP3's next part; the layers are not trimmed.
+
+The exports: `export` profiles `spine` and `godot-skeleton2d`; `clips2d` changes the clips of a rig without
+making it again.
 """
 
 import json
@@ -26,14 +34,16 @@ from PIL import Image
 from steps import _clips2d, _rig2d
 from steps._common import StepError, main, progress
 
-KINDS, PARTS = ("symbol",), ("whole",)
+KINDS, PARTS = ("symbol", "background"), ("whole",)
 PIXEL_STEPS = ("pixelize", "sprites")
 PREVIEW_FPS, PREVIEW_MOST = 15, 150  # frames: a preview of every clip once, at most 10 s
 
 
 def _params(params: dict) -> dict:
-    p = {"kind": "symbol", "parts": "whole", "size": 256, "clips": ["idle", "land", "win"], "intensity": 0.5}
-    p = p | {"template": "single"} | params
+    background = params.get("kind") == "background"
+    p = {"kind": "symbol", "parts": "whole", "size": 256, "intensity": 0.5, "template": "single"}
+    p = p | {"clips": ["ambient"] if background else ["idle", "land", "win"]} | params
+    names = _clips2d.BACKGROUND if background else _clips2d.BUILDERS
     clips = [c if isinstance(c, dict) else {"name": c} for c in p["clips"]]
     ok = (
         p["kind"] in KINDS
@@ -43,12 +53,12 @@ def _params(params: dict) -> dict:
         and (p["size"] == 0 or 16 <= p["size"] <= 2048)
         and 0 <= float(p["intensity"]) <= 1
         and clips
-        and all(c.get("name") in _clips2d.BUILDERS for c in clips)
+        and all(c.get("name") in names for c in clips)
         and len({c["name"] for c in clips}) == len(clips)
         and all(0 <= float(c.get("intensity", 0)) <= 1 and 0 <= float(c.get("duration") or 0) <= 30 for c in clips)
     )
     if not ok:
-        raise StepError("bad_params", f"bad rig2d params: {params} (clips from {sorted(_clips2d.BUILDERS)})")
+        raise StepError("bad_params", f"bad rig2d params: {params} (clips from {sorted(names)})")
     return p | {"clips": clips}
 
 
@@ -148,6 +158,42 @@ def _stack(part: Image.Image, pixel: bool, p: dict, source: str) -> tuple[dict, 
     return animate(rig, p, pictures), pictures
 
 
+def _layers(in_dir: Path) -> tuple[list[dict], dict[str, Image.Image], str]:
+    """A layers version's layers (layers.json: far to near), their pictures, the version's name."""
+    meta = json.loads((in_dir / "meta.json").read_text(encoding="utf-8"))
+    if "layers" not in meta.get("outputs", {}):
+        raise StepError("missing_input", f"{meta['version']}: a background rig takes a layers version (M55)")
+    layers = json.loads((in_dir / meta["outputs"]["layers"]).read_text(encoding="utf-8"))
+    pictures = {d["file"]: Image.open(in_dir / d["file"]).convert("RGBA") for d in layers}
+    return layers, pictures, meta["version"]
+
+
+def background(layers: list[dict], pictures: dict[str, Image.Image], p: dict, source: str) -> tuple[dict, dict]:
+    """SP3's background rig (the module's docstring) and its parts' pictures by path."""
+    w, h = pictures[layers[0]["file"]].size
+    bones = [{"name": "root", "parent": None, "length": 0, "x": 0, "y": 0, "rotation": 0}]
+    slots, attachments, parts = [], {}, {}
+    for i, d in enumerate(layers):
+        image = f"parts/layer_{i}.png"
+        parts[image] = pictures[d["file"]]
+        grow = round(1 + 2 * _clips2d.drift(w, d["scroll_scale"]) / w, 4)  # a full drift either way stays covered
+        bones.append({"name": f"layer_{i}", "parent": "root", "length": 0, "x": w / 2, "y": h / 2, "rotation": 0})
+        bones[-1] |= {"scale_x": grow, "scale_y": grow}
+        slots.append({"name": f"layer_{i}", "bone": f"layer_{i}", "attachment": "layer", "blend": "normal", "color": [1.0] * 4})
+        attachments[f"layer_{i}"] = {"layer": {"type": "region", "image": image, "width": w, "height": h, "x": 0, "y": 0}}
+    rig = {
+        "rig2d": 1,
+        "size": [w, h],
+        "bones": bones,
+        "slots": slots,
+        "attachments": attachments,
+        "animations": {},
+        "meta": {"kind": "background", "template": "single", "source": source, "pixel_art": False},
+    }
+    rig["meta"]["scroll_scales"] = [d["scroll_scale"] for d in layers]
+    return animate(rig, p, parts), parts
+
+
 def add_shine(rig: dict, pictures: dict[str, Image.Image]) -> None:
     """The `shine` clip's parts, once: the clipping slot round the body and the band's bone and slot inside it."""
     import numpy as np
@@ -186,6 +232,11 @@ def animate(rig: dict, p: dict, pictures: dict[str, Image.Image]) -> dict:
     """`rig` with the clips `p` asks for, made for its size and template (`clips2d` calls it on a made rig); the
     `shine` clip adds its parts to the rig and their pictures to `pictures`."""
     (w, h), template = rig["size"], rig["meta"]["template"]
+    if rig["meta"]["kind"] == "background":
+        for c in p["clips"]:
+            k, scales = float(c.get("intensity", p["intensity"])), rig["meta"]["scroll_scales"]
+            rig["animations"][c["name"]] = _clips2d.background_clip(c["name"], scales, w, k, c.get("duration"), c.get("loop"))
+        return rig
     for c in p["clips"]:
         if c["name"] == "shine" and template == "stack":
             raise StepError("bad_params", "shine sweeps one outline: not on a stack (its pieces move apart)")
@@ -204,9 +255,13 @@ def outputs(pictures: dict[str, Image.Image]) -> dict:
 
 
 def preview(rig: dict, pictures: dict[str, Image.Image], out: Path) -> int:
-    """preview.webp: every clip once, one after another; returns the frames."""
+    """preview.webp: every clip once, one after another; returns the frames. A symbol with room round it to move
+    in; a background as its frame (its root at the bottom left), at most 640 px wide."""
     w, h = rig["size"]
-    size, origin = (2 * w, round(2.5 * h)), (w, round(1.5 * h))
+    size, origin, zoom = (2 * w, round(2.5 * h)), (w, round(1.5 * h)), 1.0
+    if rig["meta"]["kind"] == "background":
+        zoom = min(1.0, 640 / w)
+        size, origin = (round(w * zoom), round(h * zoom)), (0, round(h * zoom))
     frames, durations = [], []
     for name, an in rig["animations"].items():
         n = max(1, round(an["duration"] * PREVIEW_FPS))
@@ -214,7 +269,7 @@ def preview(rig: dict, pictures: dict[str, Image.Image], out: Path) -> int:
             if len(frames) >= PREVIEW_MOST:
                 break
             nearest = rig["meta"].get("pixel_art", False)
-            frames.append(_rig2d.render(rig, pictures, name, k / PREVIEW_FPS, size, origin, nearest))
+            frames.append(_rig2d.render(rig, pictures, name, k / PREVIEW_FPS, size, origin, nearest, zoom))
             durations.append(round(1000 / PREVIEW_FPS))
     frames[0].save(out / "preview.webp", save_all=True, append_images=frames[1:], duration=durations, loop=0)
     return len(frames)
@@ -226,9 +281,13 @@ def run(op, in_dir, out_dir, params):
     if not in_dir:
         raise StepError("missing_input", "rig2d needs a version with a picture")
     p, out = _params(params), Path(out_dir)
-    picture, pixel, source = _picture(Path(in_dir), p.get("key"))
     progress(0.2, f"rig: {p['kind']}, clips {', '.join(c['name'] for c in p['clips'])}")
-    rig, pictures = build(picture, pixel, p, source)
+    if p["kind"] == "background":
+        layers, found, source = _layers(Path(in_dir))
+        rig, pictures = background(layers, found, p, source)
+    else:
+        picture, pixel, source = _picture(Path(in_dir), p.get("key"))
+        rig, pictures = build(picture, pixel, p, source)
     if errors := _rig2d.validate(rig):
         raise StepError("failed", f"the rig does not hold: {errors}")
     (out / "parts").mkdir(parents=True, exist_ok=True)
@@ -238,6 +297,7 @@ def run(op, in_dir, out_dir, params):
     progress(0.5, "preview")
     frames = preview(rig, pictures, out)
     report = {
+        "kind": rig["meta"]["kind"],
         "bones": len(rig["bones"]),
         "slots": len(rig["slots"]),
         "parts": len(pictures),

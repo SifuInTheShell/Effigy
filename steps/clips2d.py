@@ -2,7 +2,7 @@
 re-timed on the same art.
 
 op run on a rig2d (or clips2d) version → the same files as rig2d (rig2d.json, parts/, preview.webp, report.json),
-the art copied. params: {clips: [names, or {"name", "intensity", "duration", "loop"}] (from `_clips2d.BUILDERS`),
+the art copied. params: {clips: [names, or {"name", "intensity", "duration", "loop"}] (from `_clips2d.BUILDERS`; a background's from `_clips2d.BACKGROUND`),
 intensity: 0.5 (the default of every clip), replace: false (true: only these clips; false: these added, an
 existing one of the same name made again)}. The rig's template and size stay its own.
 """
@@ -24,11 +24,12 @@ def run(op, in_dir, out_dir, params):
     meta = json.loads((src / "meta.json").read_text(encoding="utf-8")) if in_dir else {}
     if "rig" not in meta.get("outputs", {}):
         raise StepError("missing_input", "clips2d needs a skeletal rig (rig2d)")
-    p = rig2d._params({"clips": params.get("clips", []), "intensity": params.get("intensity", 0.5)})
+    rig = json.loads((src / meta["outputs"]["rig"]).read_text(encoding="utf-8"))
+    kind = rig["meta"].get("kind", "symbol")  # a background takes its own clips
+    p = rig2d._params({"kind": kind, "clips": params.get("clips", []), "intensity": params.get("intensity", 0.5)})
     replace = params.get("replace", False)
     if not isinstance(replace, bool):
         raise StepError("bad_params", "replace: true or false")
-    rig = json.loads((src / meta["outputs"]["rig"]).read_text(encoding="utf-8"))
     if replace:
         rig["animations"] = {}
     images = {a["image"] for atts in rig["attachments"].values() for a in atts.values() if "image" in a}
@@ -45,6 +46,7 @@ def run(op, in_dir, out_dir, params):
     progress(0.5, "preview")
     frames = rig2d.preview(rig, pictures, out)
     report = {
+        "kind": rig["meta"]["kind"],
         "bones": len(rig["bones"]),
         "slots": len(rig["slots"]),
         "parts": len(pictures),

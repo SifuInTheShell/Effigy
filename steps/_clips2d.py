@@ -21,6 +21,7 @@ DEFAULTS = {
     "dim": (0.3, False),
     "transform": (0.8, False),
     "shine": (1.0, False),
+    "ambient": (8.0, True),  # a background's (SP3)
 }
 SHINE_TILT = 20  # degrees the band leans from upright
 TEMPLATES = ("single", "pivot-bottom", "pendulum", "stack")
@@ -153,6 +154,31 @@ BUILDERS = {
     "transform": _transform,
     "shine": _shine,
 }
+
+
+def drift(w: float, scroll_scale: float, k: float = 1.0) -> float:
+    """How far (px) a background layer sways either way in `ambient`: up to 2 % of the width, by its scroll scale."""
+    return 0.02 * w * scroll_scale * k
+
+
+def ambient(scales: list[float], w: float, k: float, d: float) -> dict:
+    """A background's slow camera sway (SP3): every layer `layer_<i>` from its left to its right and back by its
+    `drift`, eased, so near layers move more than far ones (parallax); it ends where it begins."""
+    bones = {}
+    for i, s in enumerate(scales):
+        a = round(drift(w, s, k), 2)
+        bones[f"layer_{i}"] = {"translate": [_key(0, [-a, 0.0], EASE), _key(d / 2, [a, 0.0], EASE), _key(d, [-a, 0.0])]}
+    return {"bones": bones}
+
+
+BACKGROUND = {"ambient": ambient}  # SP3's clips; `sway` (meshes) and `flicker` (a light layer) to come
+
+
+def background_clip(name: str, scales: list[float], w: float, k: float = 0.5, duration=None, loop=None) -> dict:
+    """The background clip `name` for layers of these scroll scales in a picture `w` px wide."""
+    d0, l0 = DEFAULTS[name]
+    d = duration or d0
+    return {"duration": d, "loop": l0 if loop is None else bool(loop), **BACKGROUND[name](scales, w, k, d)}
 
 
 def staggered(made: dict, pieces: int) -> dict:

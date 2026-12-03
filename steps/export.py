@@ -310,7 +310,9 @@ def rig_profile(src: Path, outs: dict, out: Path, name: str, profile: str) -> li
         raise StepError("failed", f"{outs['rig']} does not hold: {errors}")
     images = sorted({a["image"] for atts in rig["attachments"].values() for a in atts.values() if "image" in a})
     pictures = [Image.open(src / i).convert("RGBA") for i in images]
-    pages, places = _atlas.pack(pictures, 2048, bleed=2, gap=2)
+    # 2048 px pages (research 20 §10); 4096 when a part does not fit one (a 2048 px wide background layer)
+    page = 2048 if all(max(pic.size) + 8 <= 2048 for pic in pictures) else 4096
+    pages, places = _atlas.pack(pictures, page, bleed=2, gap=2)
     files = [f"{name}.png" if len(pages) == 1 else f"{name}_{k}.png" for k in range(len(pages))]
     for f, page in zip(files, pages, strict=True):
         page.save(out / f)
@@ -329,10 +331,8 @@ def rig_profile(src: Path, outs: dict, out: Path, name: str, profile: str) -> li
         text = _engine2d.SPINE_README.format(name=name, clips=", ".join(rig["animations"]))
         files = [f"{name}.json", f"{name}.atlas", *files, *parts]
     else:
-        if len(pages) > 1:
-            raise StepError("failed", "the parts need more than one 2048 px page: not yet for Godot")
-        rects = {i: (x, y, pic.width, pic.height) for i, pic, (_, x, y) in zip(images, pictures, places, strict=True)}
-        (out / f"{name}.tscn").write_text(_godot2d.scene(rig, name, files[0], rects), encoding="utf-8")
+        rects = {i: (p, x, y, pic.width, pic.height) for i, pic, (p, x, y) in zip(images, pictures, places, strict=True)}
+        (out / f"{name}.tscn").write_text(_godot2d.scene(rig, name, files, rects), encoding="utf-8")
         text = _engine2d.GODOT_SKELETON_README.format(name=name, clips=", ".join(rig["animations"]))
         files = [f"{name}.tscn", *files]
     (out / "README.txt").write_text(text, encoding="utf-8")
