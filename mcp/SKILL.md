@@ -328,3 +328,8 @@ owner remove it). The result lists the absolute paths. Export the **checked** ve
   4.2 JSON + atlas (straight alpha) + images/ for the editor's Import Data; `"godot-skeleton2d"` a Skeleton2D scene
   with an AnimationPlayer. Clips: idle 2 s looping, land 0.4 s, win 1 s, each `{"name", "intensity", "duration",
   "loop"}` to change it.
+- Terrain tilesets (research 21's 2D-5): from two seamless tiles of one asset (`concepts` op `tile`, twice),
+  `run_step(asset, <tile version>, "tileset", {"other": "<the other tile's version>", "names": ["grass", "dirt"]})`
+  makes the 16 Match Corners tiles (`other` null: the tile's edge against nothing); its report says whether every
+  joint holds (`pass`). `export(asset, <tileset version>, "godot-2d")` writes a TileSet a TileMapLayer paints with
+  in terrain mode.

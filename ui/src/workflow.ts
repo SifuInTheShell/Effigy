@@ -73,7 +73,7 @@ export function taskOf(versions: Meta[], m: Meta, kind?: string): number {
     if (step === "validate" || step === "export") return 4;
     if (step === "pixelize") return m.params?.op === "edit" ? 3 : 1;
     if (step === "redraw") return 1;
-    if (step === "layers" || step === "depth" || (step === "concepts" && m.params?.op === "tile")) return 2;
+    if (step === "layers" || step === "depth" || step === "tileset" || (step === "concepts" && m.params?.op === "tile")) return 2;
     if (step === "sprites" || step === "rig2d") return 3;
     return 0;
   }
@@ -163,6 +163,7 @@ const STEPS: Record<string, string> = {
   parts: "Parts",
   pixelize: "Pixel art",
   rig2d: "Skeletal rig",
+  tileset: "Terrain tileset",
   redraw: "Redrawn picture",
   sprites: "Sprites",
 };
@@ -422,6 +423,7 @@ export const TOOLS: Tool[] = [
   { id: "recolour", label: "Recolour", task: "clean", kind: "2d", what: "Swap the palette of this pixel art.", needs: "pixel art", ok: d2("recolour") },
   { id: "animate", label: "Animate it", task: "animate", kind: "2d", what: "Make a 3D character from this picture, to animate and draw back as sprites.", needs: "a still picture of a character", ok: d2("animate") },
   { id: "layers", label: "Layers", task: "parts", kind: "2d", what: "Split the picture into parallax layers, far to near.", needs: "a picture", ok: d2("layers") },
+  { id: "transitions", label: "Tile transitions", task: "parts", kind: "2d", what: "The 16 tiles where this tile meets another (or nothing), for Godot's terrain painter.", needs: "a seamless tile", ok: d2("transitions") },
   { id: "tile", label: "Tiles", task: "parts", kind: "2d", what: "A seamless tile from a description.", needs: "a description", ok: d2("tile") },
   { id: "skeletal", label: "Skeletal clips", task: "animate", kind: "2d", what: "Bones and keyframed clips for this picture (idle, land, win), for Spine or Godot's Skeleton2D.", needs: "a single picture", ok: d2("skeletal") },
   { id: "editor", label: "Edit the pixels", task: "animate", kind: "2d", what: "Draw on the frames in whole pixels with the version's colours.", needs: "pixel art or sprites", ok: d2("editor") },

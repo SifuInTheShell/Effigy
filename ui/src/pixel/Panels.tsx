@@ -695,6 +695,46 @@ const isLayerable = (v: Meta) =>
 export const redrawable = (v: Meta) => isLayerable(v) || v.step === "redraw";
 
 /** M71: which tools the 2D strip offers for a version (the same rules Actions2D had for its sections), and the one it asks for first. */
+/** Research 21's 2D-5: this tile and another (or nothing) into the 16 corner tiles of a terrain set (steps/tileset.py). */
+function TransitionsForm(props: { asset: string; version: Meta; versions: Meta[]; chain: Chain }) {
+  const [busy, run] = useBusy();
+  const others = props.versions.filter((x) => x.outputs.tile && x.version !== props.version.version);
+  const [other, setOther] = useState(others.at(-1)?.version ?? "");
+  const [names, setNames] = useState(["grass", "dirt"]);
+  const [edge, setEdge] = useState(0.15);
+  const ok = names.every((n) => n.trim().length > 0 && n.trim().length <= 32);
+  return (
+    <section className="stack" id="transitions">
+      <h3>Tile transitions</h3>
+      <p className="muted">Where this tile meets the other: the 16 tiles Godot's terrain painter needs, each corner one terrain or the other.</p>
+      <label>
+        The other terrain
+        <select value={other} onChange={(e) => setOther(e.target.value)}>
+          {others.map((x) => (
+            <option key={x.version} value={x.version}>
+              {`Tile ${x.version.slice(0, 3)}`}
+            </option>
+          ))}
+          <option value="">Nothing (an edge against the background)</option>
+        </select>
+      </label>
+      {[0, 1].map((k) => (
+        <label key={k}>
+          {k ? "Its name" : "This tile's name"}
+          <input type="text" value={names[k]} onChange={(e) => setNames((n) => n.map((x, i) => (i === k ? e.target.value : x)))} />
+        </label>
+      ))}
+      <label>
+        Ragged edge {edge.toFixed(2)}
+        <input type="range" min={0} max={0.3} step={0.01} value={edge} onChange={(e) => setEdge(Number(e.target.value))} />
+      </label>
+      <button disabled={busy || !ok} onClick={() => run(() => props.chain(props.asset, props.version.version, [["tileset", { other: other || null, names: names.map((n) => n.trim()), edge }]]))}>
+        Make the 16 tiles
+      </button>
+    </section>
+  );
+}
+
 const CLIPS_2D: [string, string][] = [
   ["idle", "Idle: breathes, loops"],
   ["land", "Land: drops in and squashes"],
@@ -755,12 +795,13 @@ export function tools2D(versions: Meta[], v: Meta, editor: boolean, kind?: strin
     layers: layerable || v.step === "depth" || (v.step === "layers" && !!parent),
     editor: editor && (v.step === "pixelize" || v.step === "sprites"),
     skeletal: !!v.outputs.image && !v.outputs.tile && !["layers", "depth", "rig2d"].includes(v.step), // research 20 SP1
+    transitions: !!v.outputs.tile, // research 21's 2D-5
     finish2d: is2D(v) || v.step === "validate" || v.step === "export",
   };
   const rec =
     v.step === "brief"
       ? "pictures"
-      : ["validate", "export", "layers", "sprites", "rig2d"].includes(v.step) || v.outputs.tile
+      : ["validate", "export", "layers", "sprites", "rig2d", "tileset"].includes(v.step) || v.outputs.tile
         ? "finish2d"
         : v.step === "depth" || (layerable && stage)
           ? "layers"
@@ -865,6 +906,13 @@ export function Actions2D(props: {
           </p>
         </section>
       )}
+      {v.step === "tileset" && (
+        <section className="stack">
+          <h3>Terrain tileset</h3>
+          <p className="muted">{`16 tiles of ${(v.metrics?.names as string[] | undefined)?.join(" and ") ?? "two terrains"} for Godot's terrain painter (Match Corners). Export it in Finish.`}</p>
+        </section>
+      )}
+      {show("transitions") && !!v.outputs.tile && <TransitionsForm asset={props.asset} version={v} versions={props.versions} chain={props.chain} />}
       {show("skeletal") && !!v.outputs.image && !v.outputs.tile && !["layers", "depth", "rig2d"].includes(v.step) && (
         <SkeletalForm asset={props.asset} version={v} picked={props.picked} chain={props.chain} />
       )}

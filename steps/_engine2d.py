@@ -193,6 +193,45 @@ def godot_tileset(tile_file: str, w: int, h: int) -> str:
     )
 
 
+TERRAIN_COLOURS = ("Color(0.25, 0.6, 0.25, 1)", "Color(0.6, 0.4, 0.2, 1)")  # how Godot's editor marks them
+CORNER_BITS = ("top_left_corner", "top_right_corner", "bottom_left_corner", "bottom_right_corner")
+
+
+def godot_terrain_tileset(file: str, size: int, names: list[str], tiles: list[dict], empty: bool) -> str:
+    """Research 21's 2D-5: a Godot 4 `TileSet` .tres whose terrain set 0 is in Match Corners mode (1) with two
+    terrains, every tile of the 4 x 4 atlas `file` carrying its four corner bits (0 the first terrain, 1 the
+    second) and as its own terrain the one most of its corners have. `empty`: the second terrain is nothing (an edge
+    against the background): its corners are left unset (-1), as Godot leaves an empty side."""
+    lines = [
+        '[gd_resource type="TileSet" load_steps=3 format=3]',
+        "",
+        f'[ext_resource type="Texture2D" path="{file}" id="1_tiles"]',
+        "",
+        '[sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_0"]',
+        'texture = ExtResource("1_tiles")',
+        f"texture_region_size = Vector2i({size}, {size})",
+    ]
+    for t in tiles:
+        at, corners = f"{t['x']}:{t['y']}/0", t["corners"]
+        own = int(sum(corners) > 2) if not empty else 0
+        lines += [f"{at} = 0", f"{at}/terrain_set = 0", f"{at}/terrain = {own}"]
+        for name, bit in zip(CORNER_BITS, corners, strict=True):
+            lines.append(f"{at}/terrains_peering_bit/{name} = {-1 if empty and bit else bit}")
+    lines += ["", "[resource]", f"tile_size = Vector2i({size}, {size})", "terrain_set_0/mode = 1"]
+    for k, name in enumerate(names[:1] if empty else names):
+        lines += [f'terrain_set_0/terrain_{k}/name = "{_gd(name)}"', f"terrain_set_0/terrain_{k}/color = {TERRAIN_COLOURS[k]}"]
+    return "\n".join([*lines, 'sources/0 = SubResource("TileSetAtlasSource_0")', ""])
+
+
+GODOT_TERRAIN_README = """{name}: a terrain tileset for Godot 4 (Effigy's godot-2d export)
+
+Copy this folder into your project. Add a TileMapLayer and set its Tile Set to {name}.tres. In the TileMap panel open
+Terrains, pick terrain set 0 and the terrain {first} or {second}, and paint: Godot picks, for every cell, the one of
+the 16 tiles whose corners match its neighbours (Match Corners), so the border between them runs where you paint.
+{name}.png is the 4 x 4 atlas of {size} px tiles; tileset.json lists each tile's corners for other tools.
+"""
+
+
 def godot_parallax(node: str, layers: list[dict]) -> str:
     """A Godot 4.3+ scene of parallax layers (M55): one `Parallax2D` per layer, far to near, each moving at its
     `scroll_scale` of the camera across and with it up and down (a jump never opens a gap under a far layer), holding a

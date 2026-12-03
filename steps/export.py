@@ -364,6 +364,21 @@ def sheet_profile(
             )
         (out / "README.txt").write_text(text, encoding="utf-8")
         return [*files, "README.txt"]
+    if "tileset" in outs:  # research 21's 2D-5: the 16 corner tiles of two terrains
+        data = json.loads((src / outs["data"]).read_text(encoding="utf-8"))
+        Image.open(src / outs["tileset"]).save(out / f"{name}.png")
+        shutil.copyfile(src / outs["data"], out / "tileset.json")
+        files = [f"{name}.png", "tileset.json"]
+        empty, (first, second) = bool(data.get("empty")), data["names"]
+        if profile == "godot-2d":
+            text = _engine2d.godot_terrain_tileset(f"{name}.png", data["size"], data["names"], data["tiles"], empty)
+            (out / f"{name}.tres").write_text(text, encoding="utf-8")
+            files.append(f"{name}.tres")
+            readme = _engine2d.GODOT_TERRAIN_README.format(name=name, first=first, second=second, size=data["size"])
+        else:
+            readme = _engine2d.UNREAL_TILE_README.format(name=name, w=data["size"], h=data["size"])
+        (out / "README.txt").write_text(readme, encoding="utf-8")
+        return [*files, "README.txt"]
     if "tile" in outs:
         tile = Image.open(src / outs["tile"]).convert("RGBA")
         tile.save(out / f"{name}.png")
@@ -443,7 +458,7 @@ def run(op, in_dir, out_dir, params):
                 "missing_input",
                 f"{meta['version']}: spine and godot-skeleton2d take a rig (rig2d), godot-2d and unreal-2d the rest",
             )
-        if not ("sheet" in outs and "data" in outs or "tile" in outs or "layers" in outs or "rig" in outs):
+        if not ({"tile", "layers", "rig", "tileset"} & outs.keys() or "sheet" in outs and "data" in outs):
             raise StepError(
                 "missing_input",
                 f"{meta['version']}: a 2D export needs a sprite sheet (pixel art or sprites), a tile or layers",

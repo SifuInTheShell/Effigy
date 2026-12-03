@@ -17,7 +17,7 @@ export const pictureKeys = (v: Meta) =>
     .sort((a, b) => +a.slice(6) - +b.slice(6));
 export const isSheet = (v: Meta) => !!(v.outputs.sheet && v.outputs.data);
 /** What the 2D check and exports take (M53, M54): a sheet, or a seamless tile. */
-export const is2D = (v: Meta) => isSheet(v) || !!v.outputs.tile || !!v.outputs.layers || !!v.outputs.rig;
+export const is2D = (v: Meta) => isSheet(v) || !!v.outputs.tile || !!v.outputs.layers || !!v.outputs.rig || !!v.outputs.tileset;
 const crisp = (v: Meta) => v.step === "pixelize" || v.step === "sprites"; // drawn on a pixel grid
 const ZOOMS = [0, 1, 2, 4, 8, 16]; // 0: fit the view
 const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
