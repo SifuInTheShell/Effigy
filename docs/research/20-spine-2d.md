@@ -325,6 +325,14 @@ Animation** (tied to the Unity editor's asset files; last).
    earlier? (SP6 is parked, §2.)
 4. Clip naming conventions and default durations the game's code expects.
 
+**Decided (2026-12-03, the owner's "use your best pick", research 21 §6):** 1, **Spine 4.2** JSON (the current
+major version; one version pinned, a change is its own milestone), runtime not fixed: the export is checked in the
+Spine editor and Godot, a game's runtime by its user; 2, **straight alpha** by default (Godot's own, and what a
+PNG holds), premultiplied as an export option; atlas pages up to **2048** px; symbols at **256** px by default
+(512 an option), backgrounds at their picture's size; 3, **symbols (SP2), then backgrounds (SP3), effects (SP4),
+characters (SP5)**; 4, clip names lower snake case: `idle` (2.0 s, loops), `land` (0.4 s), `anticipation` (1.0 s,
+loops), `win` (1.0 s), `big_win` (2.0 s), `dim` (0.3 s), `transform` (0.8 s), changeable per clip.
+
 ## Sources
 
 - Spine JSON export format: https://esotericsoftware.com/spine-json-format ; binary format:

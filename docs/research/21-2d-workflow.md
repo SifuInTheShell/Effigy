@@ -30,15 +30,16 @@ Blender unwrapper, M73–M77 research 19's low-VRAM plan).
   Finish** (§3), and eight milestones (§5) that fill it, nearly all with what is already installed (Pillow,
   OpenCV, MoGe-3, Blender, Z-Image, Godot for tests). One new model, optional: RIFE 4.26 (MIT) for in-betweens.
   No video model, no external editor, no new 2D generator (research 15 §1 stays).
-- **Order** (each one PR): 2D-1 the journey → 2D-2 trim, pivot, collision → 2D-3 atlas of a set → 2D-4 normal
-  maps → research 20's SP0 and SP1 → 2D-5 tilesets with transitions → SP2–SP5 → 2D-6 in-betweens → 2D-7 icon and
-  UI kits → 2D-8 VFX flipbooks (evidence-gated). About 30–45 working days besides research 20's 35–50.
+- **Order** (decided 2026-12-03, §6; each one PR): 2D-1 the journey → 2D-2 collision → 2D-3 atlas of a set →
+  research 20's SP0 and SP1 → 2D-5 tilesets with transitions → SP2–SP5 → 2D-6 in-betweens → 2D-7 icon and UI
+  kits → later: 2D-4 normal maps (the owner: 2D lighting later), 2D-8 VFX flipbooks (evidence-gated). About 30–45
+  working days besides research 20's 35–50. Until 2D-4 the row has five stages (no Material).
 
 ## 2. Today, side by side
 
 | 3D stage | What it does there | 2D today | Gap |
 |---|---|---|---|
-| Reference | brief by category, canon A-pose, the picture | Picture: `concepts` op `image`, upload, 2D styles | `brief` has no 2D categories (character, prop, creature, posed): no `icon`, `ui`, `tile`, `background` templates |
+| Reference | brief by category, canon A-pose, the picture | Picture: `concepts` op `image`, upload, 2D styles, `brief`'s 2D categories (picture, wallpaper, background, portrait, icon, item, tile) | no `ui` category (2D-7) |
 | Generate | image → model (Fast, Faithful) | (Picture is the generation) | – |
 | Prepare | clean, remesh, UV, bake: game-ready geometry | Pixelize (palette, grid), Redraw (upscale) | no trim to the content, no pivot, no one place for "make it clean" |
 | Textures | bake, refine, project, the texture workspace | – | **no material**: normal, emission, specular masks for 2D lights |
@@ -52,7 +53,7 @@ existing ones plain, new ones bold with their milestone.
 
 | Stage | Needs | Holds |
 |---|---|---|
-| **Picture** | a picture or a description | `concepts` op `image`, upload, `brief` with **2D categories (2D-1)** (`icon`, `ui`, `tile`, `background`, `prop2d`, `character2d`: prompt templates like the 3D ones), redraw of a 3D render |
+| **Picture** | a picture or a description | `concepts` op `image`, upload, `brief`'s 2D categories (and **`ui`, 2D-7**) |
 | **Clean** | a picture | cut-out (`prep`'s BiRefNet; `concepts` `cutout`), `redraw` (upscale, redraw), `pixelize` (palette, grid, outline, dither), **trim and pivot (2D-2)** |
 | **Parts** | a cut-out picture | `depth` → `layers` (parallax bands), **parts by alpha islands and painted masks (research 20 SP2)**, `concepts` op `tile` and **tilesets with transitions (2D-5)** |
 | **Material** | a cut-out picture or frames | **normal map (2D-4)**: from a 3D render exact (Blender's normal pass), from a picture by depth (MoGe-3), from pixel art by a bevel of its alpha; **emission mask** painted in the editor |
@@ -83,12 +84,14 @@ apps"; open whether that was for one machine, §6), video models (research 15 §
 
 ### 2D-1 The journey (1–2 days)
 
-- `TASKS_2D` becomes Picture, Clean, Parts, Material, Animate, Finish; `taskOf` maps the existing steps (`concepts`
-  image → Picture, `pixelize` and `redraw` → Clean, `depth`/`layers`/`concepts` tile → Parts, `pixelize` op `edit`
-  → Animate when it has more than one frame, else Clean, `sprites` → Animate, `validate`/`export` → Finish);
-  `toolHelp` says what each stage needs; Material shows "comes with 2D-4" until then.
-- `brief` gains the 2D categories (§3), prompt templates in the house style of the 3D ones.
-- Tests: `taskOf` for each step and op (Vitest or the Playwright smoke the UI already has), the brief templates.
+- `TASKS_2D` becomes Picture, Clean, Parts, Animate, Finish (Material joins with 2D-4); the 2D tools move with
+  it (Pictures → Picture; Upscale or redraw, Pixelize, Recolour → Clean; Layers, Tiles → Parts; Animate it, Edit
+  the pixels → Animate; Check and export → Finish), and `taskOf` puts each version where its tool is (`redraw` and
+  `pixelize` → Clean, its op `edit` → Animate, `depth`/`layers`/`concepts` op `tile` → Parts, `sprites` →
+  Animate). As built 2026-12-03 (`2d-journey`); the smoke tests' stage names follow, not run here.
+- (`brief` has its 2D categories already: picture, wallpaper, background, portrait, icon, item, tile; this note
+  said otherwise until 2026-12-03.)
+- Tests: the Playwright smoke's 2D tests, their stage names.
 
 ### 2D-2 Trim, pivot and collision (2–3 days)
 
@@ -181,6 +184,11 @@ As planned there; SP2's parts (alpha islands, painted masks) are the Parts stage
 6. **Rust**: was "no rust related apps" for that laptop only, or a rule for Effigy (vtracer for vector icons)?
 7. Research 20's own questions (§10 there: the Spine version and runtime, premultiplied alpha, page size,
    resolutions, clip names) are still open.
+
+**Decided (2026-12-03):** the owner: 3, later; 6, no Rust on that machine only (vtracer stays possible for
+Effigy, run elsewhere); the rest "use your best pick", so: 1, the stages as above, five until 2D-4; 2, the order
+in §1 (2D-4 later); 4, **Match Corners** (16 tiles) first, the 47-tile blob after; 5, yes, RIFE for rendered
+frames only; 7, research 20 §10's answers recorded there.
 
 ## Sources
 

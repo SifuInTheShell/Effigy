@@ -27,10 +27,11 @@ const openCard = (page: Page, name: string) => page.getByRole("link", { name: ne
 const toLibrary = (page: Page) => page.getByRole("navigation").getByRole("link", { name: "Library" }).click();
 // M71: a tool of the strip (the buttons are tabs, so a panel button of the same name is not a second match)
 const TAB_OF: Record<string, string> = {
-  Export: "Finish", Check: "Finish", "Edit the pixels": "Edit", "Upscale or redraw": "Picture", "Fit skeleton": "Character", "Edit skeleton": "Character",
+  Export: "Finish", Check: "Finish", "Edit the pixels": "Animate", "Upscale or redraw": "Clean", "Fit skeleton": "Character", "Edit skeleton": "Character",
   "Ready-made clips": "Character", "From a sentence": "Character", "From a video": "Character", "From a file": "Character", "Connect clips": "Character",
   "Edit animation": "Character", Sprites: "Character", "Prepare model": "Prepare", Clean: "Prepare", Simplify: "Prepare", Bake: "Prepare", "Face from image": "Prepare",
-  "Texture detail": "Prepare", "Another variation": "Generate", Pixelize: "Pixelize", Recolour: "Pixelize", "Check and export": "Finish", Layers: "Layers", Parts: "Prepare",
+  "Texture detail": "Prepare", "Another variation": "Generate", Pixelize: "Clean", Recolour: "Clean", "Check and export": "Finish", Layers: "Parts", Parts: "Prepare",
+  Pictures: "Picture", Tiles: "Parts", "Animate it": "Animate", // research 21's 2D-1: the 2D stages
 };
 const tool = async (page: Page, name: string) => {
   const t = page.getByRole("tab", { name, exact: true });
@@ -3024,7 +3025,7 @@ test("2D workspace: pick a picture, pixelize it, play the sheet, recolour from i
   );
   await page.route("**/files/mock_2d/*/palette.gpl", (r) => r.fulfill({ body: "GIMP Palette\nName: mock\n#\n255   0   0 red\n  0   0 255 blue\n", contentType: "text/plain" }));
   await page.goto("/#/asset/mock_2d?version=020_concepts");
-  await expect(page.locator(".stages [aria-current=step]")).toHaveText("Pixelize"); // the 2D row
+  await expect(page.locator(".stages [aria-current=step]")).toHaveText("Clean"); // the 2D row (research 21's stages)
   const strip = page.getByRole("group", { name: "Pictures" });
   await expect(strip.getByRole("button")).toHaveCount(3);
   await strip.getByRole("button", { name: "picture 2" }).click();
@@ -3037,7 +3038,7 @@ test("2D workspace: pick a picture, pixelize it, play the sheet, recolour from i
   expect(posted[0]).toEqual(["pixelize", { key: "image_1", height_px: 64, colors: 16, dither: "none", outline: "darkest", method: "dominant", alpha_cut: 0.5 }]);
   // the result: a sheet played at its own durations, whole-pixel zoom
   await expect(page).toHaveURL(/version=030_pixelize/);
-  await expect(page.locator(".stages [aria-current=step]")).toHaveText("Pixelize");
+  await expect(page.locator(".stages [aria-current=step]")).toHaveText("Clean");
   // the 3D viewer's own time bar and Animation menu (one interface)
   await expect(page.getByRole("combobox", { name: "Animation" })).toContainText("Play: walk");
   await page.getByRole("group", { name: "Time" }).getByRole("button", { name: "Pause" }).click();

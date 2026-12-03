@@ -55,12 +55,12 @@ export const TASKS_3D: Task[] = [
   { id: "finish", label: "Finish", needs: "a prepared model" },
 ];
 // a 2D asset (asset.json.kind "2d": the 2D contract on the 2d-contract branch until merged): its steps arrive with M50-M58; the row is ready for them
+// research 21's 2D-1: the 2D journey in stages like the 3D one (Material joins with its normal maps, 2D-4)
 export const TASKS_2D: Task[] = [
   { id: "picture", label: "Picture", needs: "a picture or a description" },
-  { id: "pixelize", label: "Pixelize", needs: "a picture" },
-  { id: "layers", label: "Layers", needs: "a picture" },
-  { id: "tiles", label: "Tiles", needs: "a description" },
-  { id: "edit", label: "Edit", needs: "pixel art" },
+  { id: "clean", label: "Clean", needs: "a picture" },
+  { id: "parts", label: "Parts", needs: "a picture or a description" },
+  { id: "animate", label: "Animate", needs: "pixel art or a character" },
   { id: "finish", label: "Finish", needs: "pixel art, layers or a tile" },
 ];
 const RIG = new Set(["rig_fit", "rig_skin"]);
@@ -70,10 +70,11 @@ export const TEXTURED = new Set(["bake", "project", "refine"]);
 export function taskOf(versions: Meta[], m: Meta, kind?: string): number {
   const step = actsAs(m);
   if (kind === "2d") {
-    if (step === "validate" || step === "export") return 5;
-    if (step === "pixelize") return m.params?.op === "edit" ? 4 : 1;
-    if (step === "layers" || step === "depth") return 2;
-    if (step === "concepts" && m.params?.op === "tile") return 3;
+    if (step === "validate" || step === "export") return 4;
+    if (step === "pixelize") return m.params?.op === "edit" ? 3 : 1;
+    if (step === "redraw") return 1;
+    if (step === "layers" || step === "depth" || (step === "concepts" && m.params?.op === "tile")) return 2;
+    if (step === "sprites") return 3;
     return 0;
   }
   if (step === "validate" || step === "export") return 5;
@@ -393,13 +394,13 @@ export const TOOLS: Tool[] = [
   },
   // the 2D track (Actions2D's sections)
   { id: "pictures", label: "Pictures", task: "picture", kind: "2d", what: "Pictures from your description.", needs: "a description", ok: d2("pictures") },
-  { id: "redraw", label: "Upscale or redraw", task: "picture", kind: "2d", what: "A bigger copy of the picture, or part of it drawn again.", needs: "a picture (not pixel art, sprites, a tile or layers)", ok: d2("redraw") },
-  { id: "pixelize", label: "Pixelize", task: "pixelize", kind: "2d", what: "Turn the picture into pixel art on a grid, with a palette of your choice.", needs: "a picture", ok: d2("pixelize") },
-  { id: "recolour", label: "Recolour", task: "pixelize", kind: "2d", what: "Swap the palette of this pixel art.", needs: "pixel art", ok: d2("recolour") },
-  { id: "animate", label: "Animate it", task: "pixelize", kind: "2d", what: "Make a 3D character from this picture, to animate and draw back as sprites.", needs: "a still picture of a character", ok: d2("animate") },
-  { id: "layers", label: "Layers", task: "layers", kind: "2d", what: "Split the picture into parallax layers, far to near.", needs: "a picture", ok: d2("layers") },
-  { id: "tile", label: "Tiles", task: "tiles", kind: "2d", what: "A seamless tile from a description.", needs: "a description", ok: d2("tile") },
-  { id: "editor", label: "Edit the pixels", task: "edit", kind: "2d", what: "Draw on the frames in whole pixels with the version's colours.", needs: "pixel art or sprites", ok: d2("editor") },
+  { id: "redraw", label: "Upscale or redraw", task: "clean", kind: "2d", what: "A bigger copy of the picture, or part of it drawn again.", needs: "a picture (not pixel art, sprites, a tile or layers)", ok: d2("redraw") },
+  { id: "pixelize", label: "Pixelize", task: "clean", kind: "2d", what: "Turn the picture into pixel art on a grid, with a palette of your choice.", needs: "a picture", ok: d2("pixelize") },
+  { id: "recolour", label: "Recolour", task: "clean", kind: "2d", what: "Swap the palette of this pixel art.", needs: "pixel art", ok: d2("recolour") },
+  { id: "animate", label: "Animate it", task: "animate", kind: "2d", what: "Make a 3D character from this picture, to animate and draw back as sprites.", needs: "a still picture of a character", ok: d2("animate") },
+  { id: "layers", label: "Layers", task: "parts", kind: "2d", what: "Split the picture into parallax layers, far to near.", needs: "a picture", ok: d2("layers") },
+  { id: "tile", label: "Tiles", task: "parts", kind: "2d", what: "A seamless tile from a description.", needs: "a description", ok: d2("tile") },
+  { id: "editor", label: "Edit the pixels", task: "animate", kind: "2d", what: "Draw on the frames in whole pixels with the version's colours.", needs: "pixel art or sprites", ok: d2("editor") },
   { id: "finish2d", label: "Check and export", task: "finish", kind: "2d", what: "Check the sprites, a tile or the layers, then save them for your game engine.", needs: "pixel art, layers or a tile", ok: d2("finish2d") },
 ];
 const is2DVersion = (v: Meta) => !!(v.outputs.sheet && v.outputs.data) || !!v.outputs.tile || !!v.outputs.layers;
