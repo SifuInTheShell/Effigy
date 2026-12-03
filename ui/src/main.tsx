@@ -3431,7 +3431,8 @@ function Finish2D(props: { asset: string; version: Meta; versions: Meta[]; chain
   // research 20 SP1: a skeletal rig has no 2D checklist yet; it exports for Spine or Godot's Skeleton2D
   if (v.outputs.rig) return <ExportPanel key={`export-${v.version}`} asset={props.asset} mesh={v} chain={props.chain} profiles={EXPORTS_RIG} primary={props.primary !== false} />;
   // research 21's 2D-5: a terrain tileset checks its own joints when it is made (report.json); it exports as is
-  if (v.outputs.tileset) return <ExportPanel key={`export-${v.version}`} asset={props.asset} mesh={v} chain={props.chain} profiles={EXPORTS_2D} primary={props.primary !== false} />;
+  // research 21's 2D-7: a nine-slice panel's margins are its check (its preview shows them); it exports as is
+  if (v.outputs.tileset || v.outputs.panel) return <ExportPanel key={`export-${v.version}`} asset={props.asset} mesh={v} chain={props.chain} profiles={EXPORTS_2D} primary={props.primary !== false} />;
   const report = props.versions.filter((x) => x.step === "validate" && x.parent === v.version).at(-1);
   const tile = !!v.outputs.tile; // M54
   const layered = !!v.outputs.layers; // M55

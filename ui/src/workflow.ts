@@ -73,7 +73,7 @@ export function taskOf(versions: Meta[], m: Meta, kind?: string): number {
     if (step === "validate" || step === "export") return 4;
     if (step === "pixelize") return m.params?.op === "edit" ? 3 : 1;
     if (step === "redraw") return 1;
-    if (step === "layers" || step === "depth" || step === "tileset" || (step === "concepts" && m.params?.op === "tile")) return 2;
+    if (step === "layers" || step === "depth" || step === "tileset" || step === "nineslice" || (step === "concepts" && m.params?.op === "tile")) return 2;
     if (step === "sprites" || step === "rig2d" || step === "clips2d") return 3;
     return 0;
   }
@@ -165,6 +165,7 @@ const STEPS: Record<string, string> = {
   rig2d: "Skeletal rig",
   clips2d: "Skeletal clips changed",
   tileset: "Terrain tileset",
+  nineslice: "Nine-slice panel",
   redraw: "Redrawn picture",
   sprites: "Sprites",
 };
@@ -425,10 +426,11 @@ export const TOOLS: Tool[] = [
   { id: "animate", label: "Animate it", task: "animate", kind: "2d", what: "Make a 3D character from this picture, to animate and draw back as sprites.", needs: "a still picture of a character", ok: d2("animate") },
   { id: "layers", label: "Layers", task: "parts", kind: "2d", what: "Split the picture into parallax layers, far to near.", needs: "a picture", ok: d2("layers") },
   { id: "transitions", label: "Tile transitions", task: "parts", kind: "2d", what: "The 16 tiles where this tile meets another (or nothing), for Godot's terrain painter.", needs: "a seamless tile", ok: d2("transitions") },
+  { id: "nineslice", label: "Nine-slice panel", task: "parts", kind: "2d", what: "A UI panel whose corners stay put while its edges and middle stretch, for buttons and menus.", needs: "a single picture", ok: d2("nineslice") },
   { id: "tile", label: "Tiles", task: "parts", kind: "2d", what: "A seamless tile from a description.", needs: "a description", ok: d2("tile") },
   { id: "skeletal", label: "Skeletal clips", task: "animate", kind: "2d", what: "Bones and keyframed clips for this picture (idle, land, win), for Spine or Godot's Skeleton2D.", needs: "a single picture", ok: d2("skeletal") },
   { id: "editor", label: "Edit the pixels", task: "animate", kind: "2d", what: "Draw on the frames in whole pixels with the version's colours.", needs: "pixel art or sprites", ok: d2("editor") },
-  { id: "finish2d", label: "Check and export", task: "finish", kind: "2d", what: "Check the sprites, a tile or the layers, then save them for your game engine.", needs: "pixel art, layers or a tile", ok: d2("finish2d") },
+  { id: "finish2d", label: "Check and export", task: "finish", kind: "2d", what: "Check the sprites, a tile or the layers, then save them for your game engine.", needs: "pixel art, layers, a tile or a panel", ok: d2("finish2d") },
 ];
 const is2DVersion = (v: Meta) => !!(v.outputs.sheet && v.outputs.data) || !!v.outputs.tile || !!v.outputs.layers;
 

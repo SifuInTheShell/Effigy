@@ -842,7 +842,9 @@ def export(
     ctx: Context = None,
 ) -> dict:
     """Use this to export a version for godot|unreal|unity|web|print|obj, or a sprite sheet (pixelize,
-    sprites) for godot-2d|unreal-2d, or a skeletal rig (rig2d) for spine|godot-skeleton2d, or profile textures for a standalone/model material ZIP and individual maps.
+    sprites), a tile, a terrain tileset or a nine-slice UI panel (nineslice) for godot-2d|unreal-2d, or a
+    skeletal rig (rig2d) for spine|godot-skeleton2d, or profile textures for a standalone/model material ZIP and
+    individual maps.
     options: lods, collision; textures takes material (slot index). For a sprite sheet, collision traces its
     outline (default on for one frame, a prop; off for an animation): godot-2d's scene becomes a StaticBody2D
     with a CollisionPolygon2D, unreal-2d gets <asset>.collision.json. Includes CREDITS.txt + LICENSES.json. to_folder: an existing absolute directory; the files are

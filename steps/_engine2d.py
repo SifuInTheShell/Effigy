@@ -232,6 +232,70 @@ the 16 tiles whose corners match its neighbours (Match Corners), so the border b
 """
 
 
+AXIS_STRETCH = {"stretch": 0, "tile": 1, "tile_fit": 2}  # NinePatchRect's and StyleBoxTexture's AxisStretchMode
+SIDES = ("left", "top", "right", "bottom")
+
+
+def godot_nine_patch(node: str, file: str, data: dict) -> str:
+    """Research 21's 2D-7: a Godot 4 scene whose root is a `NinePatchRect` drawing `file` (steps/nineslice.py's
+    panel) by its margins at the panel's own size; pixel art filters by Nearest."""
+    w, h = data["size"]
+    mode = AXIS_STRETCH[data["stretch"]]
+    lines = [
+        '[gd_scene load_steps=2 format=3]',
+        "",
+        f'[ext_resource type="Texture2D" path="{file}" id="1_panel"]',
+        "",
+        f'[node name="{_node(node)}" type="NinePatchRect"]',
+        f"offset_right = {w}.0",
+        f"offset_bottom = {h}.0",
+        *(["texture_filter = 1"] if data.get("pixel_art") else []),
+        'texture = ExtResource("1_panel")',
+        *(f"patch_margin_{s} = {data['margins'][s]}" for s in SIDES),
+        f"axis_stretch_horizontal = {mode}",
+        f"axis_stretch_vertical = {mode}",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def godot_style_box(file: str, data: dict) -> str:
+    """Research 21's 2D-7: a Godot 4 `StyleBoxTexture` .tres of the panel `file` by its margins: a Button's,
+    a PanelContainer's or a Theme's style (its content sits inside the margins)."""
+    mode = AXIS_STRETCH[data["stretch"]]
+    lines = [
+        '[gd_resource type="StyleBoxTexture" load_steps=2 format=3]',
+        "",
+        f'[ext_resource type="Texture2D" path="{file}" id="1_panel"]',
+        "",
+        "[resource]",
+        'texture = ExtResource("1_panel")',
+        *(f"texture_margin_{s} = {data['margins'][s]}.0" for s in SIDES),
+        f"axis_stretch_horizontal = {mode}",
+        f"axis_stretch_vertical = {mode}",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+GODOT_NINESLICE_README = """{name}: a nine-slice UI panel for Godot 4 (Effigy's godot-2d export)
+
+Copy this folder into your project. {name}.tscn is a NinePatchRect: instance it and resize it, the corners stay as
+they are and the edges and middle {fill}. For a Button, a PanelContainer or a Theme, use {name}_style.tres as the
+style (a Button's theme override Styles > normal, hover, pressed; a PanelContainer's Styles > panel): its content
+sits inside the margins. Margins (px): left {left}, top {top}, right {right}, bottom {bottom}; the panel is never
+drawn smaller than {least_w} x {least_h}. {name}.png is the {w} x {h} panel on its own.
+"""
+
+UNREAL_NINESLICE_README = """{name}: a nine-slice UI panel for Unreal's UMG (Effigy's unreal-2d export)
+
+Import {name}.png (Texture Group UI, Compression UserInterface2D; Filter Nearest for pixel art). In a widget's Image
+or Border, set the brush's Image to it, Draw As to Box, and Margin to left {u_left}, top {u_top}, right {u_right},
+bottom {u_bottom} (UMG's margins are fractions of the texture). The corners stay as they are and the edges and
+middle stretch. {name}.nineslice.json holds the margins in pixels and as fractions for other tools.
+"""
+
+
 def godot_parallax(node: str, layers: list[dict]) -> str:
     """A Godot 4.3+ scene of parallax layers (M55): one `Parallax2D` per layer, far to near, each moving at its
     `scroll_scale` of the camera across and with it up and down (a jump never opens a gap under a far layer), holding a

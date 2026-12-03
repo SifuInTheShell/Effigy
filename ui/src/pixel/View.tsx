@@ -17,7 +17,7 @@ export const pictureKeys = (v: Meta) =>
     .sort((a, b) => +a.slice(6) - +b.slice(6));
 export const isSheet = (v: Meta) => !!(v.outputs.sheet && v.outputs.data);
 /** What the 2D check and exports take (M53, M54): a sheet, or a seamless tile. */
-export const is2D = (v: Meta) => isSheet(v) || !!v.outputs.tile || !!v.outputs.layers || !!v.outputs.rig || !!v.outputs.tileset;
+export const is2D = (v: Meta) => isSheet(v) || !!v.outputs.tile || !!v.outputs.layers || !!v.outputs.rig || !!v.outputs.tileset || !!v.outputs.panel;
 const crisp = (v: Meta) => v.step === "pixelize" || v.step === "sprites"; // drawn on a pixel grid
 const ZOOMS = [0, 1, 2, 4, 8, 16]; // 0: fit the view
 const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -127,7 +127,9 @@ export function PixelView(props: { asset: string; version: Meta; picked: string;
   const sheet = useSheet(props.asset, v);
   useEffect(() => setTag(-1), [v.version]);
   const keys = pictureKeys(v);
-  const file = keys.length ? v.outputs[props.picked] ?? v.outputs[keys[0]] : v.outputs.image;
+  // a rig, a terrain tileset, a nine-slice panel: their preview (the clips playing, a painted map, the panel at three sizes)
+  const shown = v.outputs.rig || v.outputs.tileset || v.outputs.panel ? v.outputs.preview : undefined;
+  const file = keys.length ? v.outputs[props.picked] ?? v.outputs[keys[0]] : v.outputs.image ?? shown;
   const tags = sheet.data?.meta.frameTags ?? [];
   const [from, to] = sheet.data ? (tag >= 0 && tags[tag] ? [tags[tag].from, tags[tag].to] : [0, sheet.data.frames.length - 1]) : [0, 0];
   const n = to - from + 1;

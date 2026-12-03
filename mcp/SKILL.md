@@ -227,7 +227,8 @@ owner remove it). The result lists the absolute paths. Export the **checked** ve
 - A 2D asset holds pictures, not models: `create_asset(name, kind="2d")`, or `import_file(path, kind="2d")`
   (the picture is only uploaded: no cut-out, no 3D).
 - Pictures from words: `run_step(asset, null, "brief", {"prompt": ..., "category": "wallpaper"})` (or
-  `picture` (the prompt as it is, nothing added), `background`, `portrait`, `icon`, `item`, `tile`), then `run_step(asset, <brief>, "concepts", {"op": "image", "width":
+  `picture` (the prompt as it is, nothing added), `background`, `portrait`, `icon`, `item`, `ui` (a panel frame
+  to nine-slice), `tile`), then `run_step(asset, <brief>, "concepts", {"op": "image", "width":
   1920, "height": 1088, "count": 4})`: sizes are multiples of 64 from 256 to 2048; `"lora": "pixel"` (or
   `painting`, `drawing`; Setup's 2D styles) gives the look, `"cutout": true` a transparent background (an item or
   a sprite). Outputs `image_<k>.png` and `image.png` (= the first); about 30 s a 1920 × 1088 picture warm.
@@ -336,3 +337,11 @@ owner remove it). The result lists the absolute paths. Export the **checked** ve
   makes the 16 Match Corners tiles (`other` null: the tile's edge against nothing); its report says whether every
   joint holds (`pass`). `export(asset, <tileset version>, "godot-2d")` writes a TileSet a TileMapLayer paints with
   in terrain mode.
+- UI panels (research 21's 2D-7): `brief` with `"category": "ui"`, `concepts` with `"cutout": true`, then
+  `run_step(asset, <picture version>, "nineslice", {"key": "image_2"})` trims the panel and finds its nine-slice
+  margins: the widest band of alike columns and rows is what stretches (`found: "alike"`); a painted border with
+  grain gets its margins where the flat middle ends and repeats its edges (`found: "middle"`, `stretch:
+  "tile_fit"`). `look` at preview.png (the margins in magenta, then the panel wide and large): if a corner is cut,
+  run it again with `{"margins": {"left", "top", "right", "bottom"}}` in px (and `"stretch"`: stretch, tile or
+  tile_fit). `export(asset, <nineslice version>, "godot-2d")` writes a NinePatchRect scene and a StyleBoxTexture
+  for buttons, panels and themes; `"unreal-2d"` the margins for a Box brush.

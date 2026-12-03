@@ -17,6 +17,7 @@ export const KINDS_2D: [string, string, string, string][] = [
   ["portrait", "Portrait", "head and shoulders on a plain background", "1:1"],
   ["icon", "Icon", "one bold shape on a plain background", "1:1"],
   ["item", "Item or sprite", "one object, side view, cut out", "1:1"],
+  ["ui", "UI panel", "a frame for menus and buttons, cut out, to nine-slice", "4:3"],
   ["tile", "Seamless tile", "a material that repeats in every direction: a wall, a floor", "512"],
 ];
 // steps/concepts.py: multiples of 64, 256 to 2048
@@ -39,7 +40,7 @@ const STYLES: [string, string][] = [
   ["painting", "Classic painting"],
   ["drawing", "Children's drawing"],
 ];
-const CUT = new Set(["item", "icon"]); // kinds cut out by default
+const CUT = new Set(["item", "icon", "ui"]); // kinds cut out by default
 
 /** The picture settings: kind, size, how many, style, cut-out. `onRun` gets the kind and the concepts params. */
 export function PictureForm(props: {
@@ -735,6 +736,66 @@ function TransitionsForm(props: { asset: string; version: Meta; versions: Meta[]
   );
 }
 
+const SIDES = ["left", "top", "right", "bottom"] as const;
+type Margins = Record<(typeof SIDES)[number], number>;
+const STRETCH_2D: [string, string][] = [
+  ["auto", "As found"],
+  ["stretch", "Stretch the edges"],
+  ["tile", "Repeat the edges"],
+  ["tile_fit", "Repeat the edges, whole times"],
+];
+
+/** Research 21's 2D-7: this picture as a nine-slice UI panel (steps/nineslice.py); on a panel, its margins moved and
+ * sliced again from the same picture. */
+function NineSliceForm(props: { asset: string; version: Meta; versions: Meta[]; picked: string; chain: Chain }) {
+  const [busy, run] = useBusy();
+  const v = props.version;
+  const sliced = !!v.outputs.panel;
+  const found = v.metrics?.margins as Margins | undefined;
+  const [margins, setMargins] = useState<Margins>(found ?? { left: 0, top: 0, right: 0, bottom: 0 });
+  const [stretch, setStretch] = useState(String(v.metrics?.stretch ?? "auto"));
+  const from = sliced ? v.parent : v.version; // slicing again reads the picture the panel came from
+  const key = sliced ? (v.params.key ? { key: v.params.key } : {}) : /^image_\d+$/.test(props.picked) ? { key: props.picked } : {};
+  const ok = SIDES.every((s) => Number.isInteger(margins[s]) && margins[s] >= 0);
+  return (
+    <section className="stack" id="nineslice">
+      <h3>{sliced ? "Move the margins" : "Nine-slice panel"}</h3>
+      <p className="muted">
+        {sliced
+          ? `The magenta lines are the margins (found: ${String(v.metrics?.found ?? "")}). Move them so no corner is cut, then slice again.`
+          : "A UI panel whose corners stay as they are while the edges and middle stretch: for buttons, menus and dialogs."}
+      </p>
+      {sliced &&
+        SIDES.map((s) => (
+          <label key={s}>
+            {`${s[0].toUpperCase()}${s.slice(1)} (px)`}
+            <input type="number" min={0} value={margins[s]} onChange={(e) => setMargins((m) => ({ ...m, [s]: Number(e.target.value) }))} />
+          </label>
+        ))}
+      {sliced && (
+        <label>
+          Edges and middle
+          <select value={stretch} onChange={(e) => setStretch(e.target.value)}>
+            {STRETCH_2D.map(([id, text]) => (
+              <option key={id} value={id}>
+                {text}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <button
+        disabled={busy || !from || !ok}
+        onClick={() =>
+          run(() => props.chain(props.asset, from, [["nineslice", sliced ? { margins, stretch, ...key, size: v.params.size ?? 256 } : { ...key }]]))
+        }
+      >
+        {sliced ? "Slice again" : "Find the margins"}
+      </button>
+    </section>
+  );
+}
+
 // steps/_clips2d.py's clips (research 20 §10's names); the first three are a new rig's
 const CLIPS_2D: [string, string][] = [
   ["idle", "Idle: breathes (a pendulum sways), loops"],
@@ -844,12 +905,13 @@ export function tools2D(versions: Meta[], v: Meta, editor: boolean, kind?: strin
     editor: editor && (v.step === "pixelize" || v.step === "sprites"),
     skeletal: !!v.outputs.rig || (!!v.outputs.image && !v.outputs.tile && !["layers", "depth"].includes(v.step)), // research 20
     transitions: !!v.outputs.tile, // research 21's 2D-5
+    nineslice: !!v.outputs.panel || (!!(v.outputs.image || pictureKeys(v).length) && !v.outputs.tile && !["layers", "depth", "brief"].includes(v.step)), // 2D-7
     finish2d: is2D(v) || v.step === "validate" || v.step === "export",
   };
   const rec =
     v.step === "brief"
       ? "pictures"
-      : ["validate", "export", "layers", "sprites", "rig2d", "clips2d", "tileset"].includes(v.step) || v.outputs.tile
+      : ["validate", "export", "layers", "sprites", "rig2d", "clips2d", "tileset", "nineslice"].includes(v.step) || v.outputs.tile
         ? "finish2d"
         : v.step === "depth" || (layerable && stage)
           ? "layers"
@@ -960,7 +1022,16 @@ export function Actions2D(props: {
           <p className="muted">{`16 tiles of ${(v.metrics?.names as string[] | undefined)?.join(" and ") ?? "two terrains"} for Godot's terrain painter (Match Corners). Export it in Finish.`}</p>
         </section>
       )}
+      {v.step === "nineslice" && (
+        <section className="stack">
+          <h3>Nine-slice panel</h3>
+          <p className="muted">{`Margins ${SIDES.map((s) => (v.metrics?.margins as Margins | undefined)?.[s] ?? "?").join(", ")} px (left, top, right, bottom); never drawn under ${(v.metrics?.least_size as number[] | undefined)?.join(" × ") ?? "its margins"}. Export it in Finish.`}</p>
+        </section>
+      )}
       {show("transitions") && !!v.outputs.tile && <TransitionsForm asset={props.asset} version={v} versions={props.versions} chain={props.chain} />}
+      {show("nineslice") && (
+        <NineSliceForm key={v.version} asset={props.asset} version={v} versions={props.versions} picked={props.picked} chain={props.chain} />
+      )}
       {show("skeletal") && (!!v.outputs.rig || (!!v.outputs.image && !v.outputs.tile && !["layers", "depth"].includes(v.step))) && (
         <SkeletalForm key={v.version} asset={props.asset} version={v} picked={props.picked} chain={props.chain} />
       )}

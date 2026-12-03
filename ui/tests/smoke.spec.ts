@@ -32,6 +32,7 @@ const TAB_OF: Record<string, string> = {
   "Edit animation": "Character", Sprites: "Character", "Prepare model": "Prepare", Clean: "Prepare", Simplify: "Prepare", Bake: "Prepare", "Face from image": "Prepare",
   "Texture detail": "Prepare", "Another variation": "Generate", Pixelize: "Clean", Recolour: "Clean", "Check and export": "Finish", Layers: "Parts", Parts: "Prepare",
   Pictures: "Picture", Tiles: "Parts", "Animate it": "Animate", // research 21's 2D-1: the 2D stages
+  "Nine-slice panel": "Parts", // 2D-7
 };
 const tool = async (page: Page, name: string) => {
   const t = page.getByRole("tab", { name, exact: true });
@@ -217,6 +218,7 @@ async function mockAsset(page: Page, id: string, versions: any[], extra: Record<
     canon: { image: "image.png", gate: "gate.json" },
     depth: { depth: "depth.npz", preview: "preview.png", image: "image.png" },
     layers: { layer_0: "layer_0.png", layer_1: "layer_1.png", layers: "layers.json", bands: "bands.png", preview: "preview.png" },
+    nineslice: { panel: "panel.png", data: "nineslice.json", preview: "preview.png", report: "report.json" },
   };
   const meta = (version: string, step: string, parent: string | null, params: any, out: Record<string, string>) => ({
     version,
@@ -3431,6 +3433,43 @@ test("2D workspace: a tile shows repeated with its seams, makes pixel art in who
   await page.getByRole("button", { name: "Make pixel art" }).click();
   await expect.poll(() => posted.length).toBe(1);
   expect(posted[0]).toEqual(["pixelize", { height_px: 16, colors: 16, dither: "none", method: "median", alpha_cut: 0.5 }]); // not pixel-style
+});
+
+test("2D workspace: a UI panel is sliced into nine, its margins moved and sliced again (research 21's 2D-7)", async ({ page }) => {
+  await models2d(page, true);
+  const posted = await mockAsset(
+    page,
+    "mock_panel",
+    [
+      { version: "010_brief", step: "brief", parent: null, params: { prompt: "a wooden menu frame", category: "ui" }, outputs: { brief: "brief.yaml" } },
+      { version: "020_concepts", step: "concepts", parent: "010_brief", params: { op: "image", width: 1280, height: 960, count: 1, cutout: true }, outputs: { image: "image.png" } },
+      {
+        version: "030_nineslice",
+        step: "nineslice",
+        parent: "020_concepts",
+        params: {},
+        outputs: { panel: "panel.png", data: "nineslice.json", preview: "preview.png", report: "report.json" },
+        metrics: { size: [256, 192], margins: { left: 10, top: 10, right: 10, bottom: 10 }, stretch: "stretch", found: "alike", least_size: [20, 20] },
+      },
+    ],
+    { kind: "2d" },
+  );
+  await page.goto("/#/asset/mock_panel?version=020_concepts");
+  await tool(page, "Nine-slice panel");
+  await page.getByRole("button", { name: "Find the margins" }).click();
+  await expect.poll(() => posted.length).toBe(1);
+  expect(posted[0]).toEqual(["nineslice", {}]);
+  await page.goto("/#/asset/mock_panel?version=030_nineslice");
+  await expect(page.locator(".stages [aria-current=step]")).toHaveText("Finish");
+  const panel = page.locator("aside.panel");
+  await expect(panel.getByRole("heading", { name: "Nine-slice panel" })).toBeVisible();
+  await expect(panel).toContainText("Margins 10, 10, 10, 10 px");
+  await tool(page, "Nine-slice panel");
+  await page.getByLabel("Left (px)").fill("12");
+  await page.getByLabel("Edges and middle").selectOption("tile_fit");
+  await page.getByRole("button", { name: "Slice again" }).click();
+  await expect.poll(() => posted.length).toBe(2);
+  expect(posted[1]).toEqual(["nineslice", { margins: { left: 12, top: 10, right: 10, bottom: 10 }, stretch: "tile_fit", size: 256 }]);
 });
 
 test("2D workspace: a background becomes parallax layers (depth, then layers); the layers scroll, name their speeds and have their check (M55)", async ({ page }) => {

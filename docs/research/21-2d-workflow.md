@@ -1,9 +1,11 @@
 # 21. The 2D studio as a workflow of its own: gaps, tooling, roadmap
 
-Status: proposal, 2026-12-03. Built, not run yet (IMPLEMENTATION "The 2D track"): 2D-1 the stages (`2d-journey`),
-2D-2 the collision (`2d-collision`), 2D-3 the packer and the set's export, API, MCP and the Library's dialog (`2d-atlas`); research 20 SP1, the skeletal
-core (`sp1-rig2d`); 2D-5's Match Corners tilesets, the border cut along a field (`2d-tileset`; drawing it again by
-Z-Image to come). The owner, 2026-12-03: "in the 2d area we can plug in more toolings
+Status: proposal, 2026-12-03. Built (IMPLEMENTATION "The 2D track"; the UI and the GPU parts not run yet): 2D-1
+the stages (`2d-journey`), 2D-2 the collision (`2d-collision`), 2D-3 the packer and the set's export, API, MCP and
+the Library's dialog (`2d-atlas`); research 20 SP1, the skeletal core (`sp1-rig2d`), and SP2's clip library
+(`sp2-clips`); 2D-5's Match Corners tilesets, the border cut along a field (`2d-tileset`; drawing it again by
+Z-Image to come); 2D-7's nine-slice UI panels (`2d-nineslice`; the set run to come). Their CPU tests ran with the
+system Python. The owner, 2026-12-03: "in the 2d area we can plug in more toolings
 and almost make it a full separate workflow, as it is with 3d right now". Builds on research 15 (the 2D track,
 built as M50–M57 and M61) and research 20 (skeletal animation, Spine and Godot `Skeleton2D`, a proposal on the same
 branch). The milestones are named **2D-1 … 2D-8** here and get their M numbers when each one starts (M72 is the

@@ -18,6 +18,9 @@ A 2D version (a sprite sheet: pixelize, sprites; research 15 §5.8, M53) takes t
   "collision": true): the outline of every frame's opaque pixels, simplified to a pixel. godot-2d: the scene's root
   is a StaticBody2D holding the sprite and a CollisionPolygon2D; unreal-2d: <name>.collision.json (pixels from
   the pivot, y down).
+- a nine-slice panel (research 21's 2D-7, nineslice): godot-2d: <name>.png + <name>.tscn (a NinePatchRect) +
+  <name>_style.tres (a StyleBoxTexture) + README.txt; unreal-2d: <name>.png + <name>.nineslice.json (the
+  margins in px and as UMG's fractions) + README.txt (a Box brush).
 
 Engines pick LODs and collision up by name (import checklist: docs/bench/m13.md):
 - unity, unreal: one FBX with an LOD group `<name>` of `<name>_LOD0..3` (≈ 100/50/25/10 % triangles).
@@ -379,6 +382,25 @@ def sheet_profile(
             readme = _engine2d.UNREAL_TILE_README.format(name=name, w=data["size"], h=data["size"])
         (out / "README.txt").write_text(readme, encoding="utf-8")
         return [*files, "README.txt"]
+    if "panel" in outs:  # research 21's 2D-7: a nine-slice UI panel
+        data = json.loads((src / outs["data"]).read_text(encoding="utf-8"))
+        Image.open(src / outs["panel"]).save(out / f"{name}.png")
+        (w, h), m = data["size"], data["margins"]
+        if profile == "godot-2d":
+            (out / f"{name}.tscn").write_text(_engine2d.godot_nine_patch(name, f"{name}.png", data), encoding="utf-8")
+            (out / f"{name}_style.tres").write_text(_engine2d.godot_style_box(f"{name}.png", data), encoding="utf-8")
+            files = [f"{name}.png", f"{name}.tscn", f"{name}_style.tres"]
+            fill = "repeat" if data["stretch"] != "stretch" else "stretch"
+            least = {"least_w": m["left"] + m["right"], "least_h": m["top"] + m["bottom"]}
+            readme = _engine2d.GODOT_NINESLICE_README.format(name=name, fill=fill, w=w, h=h, **m, **least)
+        else:
+            uv = {f"u_{s}": round(m[s] / (h if s in ("top", "bottom") else w), 4) for s in m}
+            sliced = {"size": [w, h], "margins_px": m, "margins_uv": {s: uv[f"u_{s}"] for s in m}}
+            (out / f"{name}.nineslice.json").write_text(json.dumps(sliced, indent=1), encoding="utf-8")
+            files = [f"{name}.png", f"{name}.nineslice.json"]
+            readme = _engine2d.UNREAL_NINESLICE_README.format(name=name, **uv)
+        (out / "README.txt").write_text(readme, encoding="utf-8")
+        return [*files, "README.txt"]
     if "tile" in outs:
         tile = Image.open(src / outs["tile"]).convert("RGBA")
         tile.save(out / f"{name}.png")
@@ -458,10 +480,10 @@ def run(op, in_dir, out_dir, params):
                 "missing_input",
                 f"{meta['version']}: spine and godot-skeleton2d take a rig (rig2d), godot-2d and unreal-2d the rest",
             )
-        if not ({"tile", "layers", "rig", "tileset"} & outs.keys() or "sheet" in outs and "data" in outs):
+        if not ({"tile", "layers", "rig", "tileset", "panel"} & outs.keys() or "sheet" in outs and "data" in outs):
             raise StepError(
                 "missing_input",
-                f"{meta['version']}: a 2D export needs a sprite sheet (pixel art or sprites), a tile or layers",
+                f"{meta['version']}: a 2D export needs a sprite sheet (pixel art or sprites), a tile, layers or a panel",
             )
         progress(0.1, f"export {profile}")
         name, out, note = meta["asset_id"], Path(out_dir) / profile, ""

@@ -2,8 +2,9 @@
 
 params: {"prompt": "dwarf blacksmith", "category": "character"|"prop"|"creature"|"posed"}
 Templates encode what a "3D-ready" image is for TRELLIS.2 (research 07 §3). The 2D track's categories (research
-15, M50: "picture" (nothing added), "wallpaper", "background", "portrait", "icon", "item") frame a picture for `concepts` op `image`; "tile"
-(M54) a texture for `concepts` op `tile`.
+15, M50: "picture" (nothing added), "wallpaper", "background", "portrait", "icon", "item"; research 21's 2D-7:
+"ui", a panel for `nineslice`) frame a picture for `concepts` op `image`; "tile" (M54) a texture for `concepts`
+op `tile`.
 """
 
 import re
@@ -43,6 +44,9 @@ TEMPLATES = {
     "icon": "single game icon centred, bold readable shape, plain flat background, no text",
     "item": "single game item centred, side view, the whole object in frame, plain flat light-grey "
     "background, no cast shadow",
+    # research 21's 2D-7: a panel to nine-slice (steps/nineslice.py); its middle filled, or the cut-out takes it
+    "ui": "single game UI panel frame centred, flat front view, a clean border of even width on every side, "
+    "the middle filled with one flat even colour, plain flat background, no text, no icons",
     # M54: a texture that repeats; the material straight on and edge to edge (the seams are mended after)
     "tile": "seamless tileable texture, a flat lay seen straight from above, uniform scale everywhere with no "
     "perspective, large simple shapes with only a few across the frame, the material fills the frame edge to "
