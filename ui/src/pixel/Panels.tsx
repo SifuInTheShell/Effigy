@@ -806,6 +806,7 @@ const CLIPS_2D: [string, string][] = [
   ["big_win", "Big win: four hops, two pulses, two flashes"],
   ["dim", "Dim: darkens, a losing symbol"],
   ["transform", "Transform: turns edge-on and back, a wild expanding"],
+  ["shine", "Shine: a bright band sweeps across, inside its outline"],
 ];
 const TEMPLATES_2D: [string, string][] = [
   ["single", "In the middle"],

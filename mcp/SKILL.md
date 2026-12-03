@@ -328,7 +328,8 @@ owner remove it). The result lists the absolute paths. Export the **checked** ve
   glow for the win's flash (`look` plays its preview.webp). `export(asset, <rig2d version>, "spine")` writes Spine
   4.2 JSON + atlas (straight alpha) + images/ for the editor's Import Data; `"godot-skeleton2d"` a Skeleton2D scene
   with an AnimationPlayer. Clips: idle 2 s looping, float 1.5 s looping, anticipation 1 s looping, land 0.4 s, win 1 s,
-  big_win 2 s, dim 0.3 s, transform 0.8 s, each `{"name", "intensity", "duration", "loop"}` to change it;
+  big_win 2 s, dim 0.3 s, transform 0.8 s, shine 1 s (a bright band sweeping across inside the symbol's outline:
+  it adds a clipping slot, a `shine` bone and slot), each `{"name", "intensity", "duration", "loop"}` to change it;
   `"template"`: single (the anchor in the middle), pivot-bottom (stands and squashes), pendulum (hangs and sways).
   `run_step(asset, <rig version>, "clips2d", {"clips": [...], "replace": false})` changes a rig's clips on the same
   art.

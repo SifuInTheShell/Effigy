@@ -157,8 +157,81 @@ def test_export_spine_and_godot_skeleton2d(tmp_path):
         assert e.value.code == "missing_input"
 
 
-def test_every_clip_holds_and_the_looping_ones_close():
+SQUARE = [(10, 10), (30, 10), (30, 30), (10, 30)]  # an outline for the shine's clipping, in the part's pixels
+
+
+def _square_outline(monkeypatch):
+    """The shine's clipping polygon without OpenCV: a 20 px square in the middle of a 40 px part."""
+    from steps import _engine2d
+
+    monkeypatch.setattr(_engine2d, "collision_polygon", lambda part, frame, tolerance: SQUARE)
+
+
+def test_the_shine_sweeps_inside_its_clipping_only(monkeypatch):
+    _square_outline(monkeypatch)
+    part = Image.new("RGBA", (40, 40), (200, 30, 30, 255))
+    rig, pictures = rig2d.build(part, False, rig2d._params({"size": 0, "clips": ["shine"], "intensity": 1}), "x")
+    assert _rig2d.validate(rig) == [] and set(pictures) == {"parts/body.png", "parts/shine.png"}
+    assert [s["name"] for s in rig["slots"]] == ["body", "clip", "shine", "glow"]
+    assert rig["attachments"]["clip"]["clip"]["vertices"] == [[-10, 10], [10, 10], [10, -10], [-10, -10]]
+    band, tall, start = _clips2d.shine_band(40, 40)
+    assert rig["bones"][1] == {"name": "shine", "parent": "root", "length": 0, "x": round(start, 2), "y": 0, "rotation": 0}
+    assert pictures["parts/shine.png"].size == (band, tall)
+    move = rig["animations"]["shine"]["bones"]["shine"]["translate"]
+    assert move[-1]["value"] == [-2 * start, 0.0]  # from wholly left of the symbol to wholly right
+    # half way the band is over the middle: it lights the clipping square and nothing outside it
+    frame = np.asarray(_rig2d.render(rig, pictures, "shine", 0.4, (40, 40), (20, 20)))
+    assert frame[20, 20, 1] > 150 and tuple(frame[3, 20]) == (200, 30, 30, 255)
+    assert tuple(np.asarray(_rig2d.render(rig, pictures, None, 0, (40, 40), (20, 20)))[20, 20]) == (200, 30, 30, 255)
+    bad = json.loads(json.dumps(rig))
+    bad["attachments"]["clip"]["clip"]["end"] = "body"  # an end before it
+    assert any("clipping polygon" in e for e in _rig2d.validate(bad))
+
+
+def test_spine_and_godot_carry_the_clipping(monkeypatch):
+    _square_outline(monkeypatch)
+    part = Image.new("RGBA", (40, 40), (200, 30, 30, 255))
+    rig = rig2d.build(part, False, rig2d._params({"size": 0, "clips": ["shine"]}), "x")[0]
+    sk = _spine.skeleton(rig)
+    clip = sk["skins"][0]["attachments"]["clip"]["clip"]
+    assert clip == {"type": "clipping", "end": "shine", "vertexCount": 4, "vertices": [-10, 10, 10, 10, 10, -10, -10, -10]}
+    assert sk["skins"][0]["attachments"]["shine"]["shine"]["rotation"] == -_clips2d.SHINE_TILT
+    assert sk["skeleton"]["width"] == 40  # the box is the regions', not the polygon's
+    tscn = _godot2d.scene(rig, "cherry", "cherry.png", {"parts/body.png": (2, 2, 40, 40), "parts/shine.png": (44, 2, 8, 62)})
+    assert '[node name="clip" type="Polygon2D" parent="Skeleton2D/root"]\nz_index = 1\nclip_children = 1' in tscn
+    assert "polygon = PackedVector2Array(-10, -10, 10, -10, 10, 10, -10, 10)" in tscn  # y down
+    assert '[node name="shine" type="Sprite2D" parent="Skeleton2D/root/clip"]' in tscn
+    assert '[node name="shine_place" type="RemoteTransform2D" parent="Skeleton2D/root/shine"]' in tscn
+    assert 'remote_path = NodePath("../../clip/shine")' in tscn
+    sweep = tscn.split('id="Animation_shine"]')[1].split("[sub_resource")[0]
+    assert 'NodePath("Skeleton2D/root/shine:position")' in sweep and 'NodePath("Skeleton2D/root/clip/shine:modulate")' in sweep
+
+
+def test_shine_traced_from_the_picture_and_exported(tmp_path):
+    """The real outline (OpenCV): a clipping polygon round the block, exported for Spine with the band's region."""
+    from steps import clips2d
+
+    src = _picture(tmp_path)
+    made = tmp_path / "020_rig2d"
+    made.mkdir()
+    r = rig2d.run("run", str(src), str(made), {"size": 0})
+    (made / "meta.json").write_text(json.dumps({"version": "020_rig2d", "asset_id": "cherry", "step": "rig2d", "outputs": r["outputs"]}))
+    added = tmp_path / "030_clips2d"
+    added.mkdir()
+    out = clips2d.run("run", str(made), str(added), {"clips": ["shine"]})
+    assert out["outputs"]["part_shine"] == "parts/shine.png" and (added / "parts" / "shine.png").is_file()
+    rig = json.loads((added / "rig2d.json").read_text())
+    xs = [x for x, _ in rig["attachments"]["clip"]["clip"]["vertices"]]
+    assert 3 <= len(xs) <= 64 and min(xs) <= -19 and max(xs) >= 19  # round the 40 px block
+    meta = {"version": "030_clips2d", "asset_id": "cherry", "step": "clips2d", "licenses": [], "outputs": out["outputs"]}
+    (added / "meta.json").write_text(json.dumps(meta))
+    files = export.run("run", str(added), str(tmp_path / "out"), {"profile": "spine"})["outputs"]
+    assert "images/shine.png" in files and "\nshine\nbounds: " in (tmp_path / "out" / "spine" / "cherry.atlas").read_text()
+
+
+def test_every_clip_holds_and_the_looping_ones_close(monkeypatch):
     """SP2: the whole clip library on one rig, each template."""
+    _square_outline(monkeypatch)
     for template in _clips2d.TEMPLATES:
         p = rig2d._params({"size": 0, "template": template, "clips": list(_clips2d.BUILDERS)})
         rig = rig2d.build(Image.new("RGBA", (20, 40), (9, 9, 9, 255)), False, p, "x")[0]

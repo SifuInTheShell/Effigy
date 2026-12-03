@@ -1,8 +1,11 @@
 """Research 20's slot clips for a symbol rig, procedural on the root bone and the additive `glow` slot, from an
 intensity (0-1), a duration and loop. SP1: `idle`, `land`, `win`; SP2 (2026-12-03): `float`, `anticipation`,
-`big_win`, `dim`, `transform`. Names and default lengths: research 20 §10 (decided 2026-12-03). A looping clip ends
-where it begins. The template moves the anchor (`steps/rig2d.py`): a `pendulum` hangs from it, so its idle sways
-round it instead of breathing."""
+`big_win`, `dim`, `transform`, `shine` (a bright band sweeping across, clipped to the symbol's outline: the rig's
+`shine` bone and slot, `steps/rig2d.py` adds them with the clip). Names and default lengths: research 20 §10
+(decided 2026-12-03; `shine` 1 s, ours). A looping clip ends where it begins. The template moves the anchor
+(`steps/rig2d.py`): a `pendulum` hangs from it, so its idle sways round it instead of breathing."""
+
+import math
 
 EASE = [0.42, 0.0, 0.58, 1.0]  # in and out
 EASE_IN = [0.55, 0.0, 1.0, 0.45]  # falling
@@ -16,7 +19,9 @@ DEFAULTS = {
     "big_win": (2.0, False),
     "dim": (0.3, False),
     "transform": (0.8, False),
+    "shine": (1.0, False),
 }
+SHINE_TILT = 20  # degrees the band leans from upright
 TEMPLATES = ("single", "pivot-bottom", "pendulum")
 WHITE, CLEAR = [1.0, 1.0, 1.0, 1.0], [1.0, 1.0, 1.0, 0.0]
 
@@ -25,7 +30,7 @@ def _key(t: float, value, curve="linear") -> dict:
     return {"time": round(t, 4), "value": value, "curve": curve}
 
 
-def _idle(h: float, k: float, d: float, template: str) -> dict:
+def _idle(h: float, k: float, d: float, template: str, w: float) -> dict:
     """Breathing (the symbol swells by up to 6 % and back); a pendulum sways up to 6 degrees either way."""
     if template == "pendulum":
         a = 6 * k
@@ -36,14 +41,14 @@ def _idle(h: float, k: float, d: float, template: str) -> dict:
     return {"bones": {"root": {"scale": scale}}}
 
 
-def _float(h: float, k: float, d: float, template: str) -> dict:
+def _float(h: float, k: float, d: float, template: str, w: float) -> dict:
     """Bobbing up and down by up to a tenth of its height."""
     up = 0.1 * h * k
     move = [_key(0, [0.0, 0.0], EASE), _key(d / 2, [0.0, up], EASE), _key(d, [0.0, 0.0])]
     return {"bones": {"root": {"translate": move}}}
 
 
-def _anticipation(h: float, k: float, d: float, template: str) -> dict:
+def _anticipation(h: float, k: float, d: float, template: str, w: float) -> dict:
     """A tremble while the reels slow: quick turns of up to 3 degrees either way, a slight swell."""
     a, n = 3 * k, 8
     turns = [_key(d * i / n, (a if i % 2 else -a) if 0 < i < n else 0.0, EASE) for i in range(n + 1)]
@@ -52,7 +57,7 @@ def _anticipation(h: float, k: float, d: float, template: str) -> dict:
     return {"bones": {"root": {"rotate": turns, "scale": scale}}}
 
 
-def _land(h: float, k: float, d: float, template: str) -> dict:
+def _land(h: float, k: float, d: float, template: str, w: float) -> dict:
     """Dropping in from half its height above, squashing as it lands, settling."""
     drop, squash = 0.5 * h * k, 0.2 * k
     move = [_key(0, [0.0, drop], EASE_IN), _key(0.6 * d, [0.0, 0.0])]
@@ -75,7 +80,7 @@ def _hops(h: float, k: float, d: float, hops: int) -> list[dict]:
     return keys
 
 
-def _win(h: float, k: float, d: float, template: str) -> dict:
+def _win(h: float, k: float, d: float, template: str, w: float) -> dict:
     """Two hops, a pulse, and a flash of the additive glow over it."""
     pulse = 1 + 0.12 * k
     move = [
@@ -90,7 +95,7 @@ def _win(h: float, k: float, d: float, template: str) -> dict:
     return {"bones": {"root": {"translate": move, "scale": scale}}, "slots": {"glow": {"color": glow}}}
 
 
-def _big_win(h: float, k: float, d: float, template: str) -> dict:
+def _big_win(h: float, k: float, d: float, template: str, w: float) -> dict:
     """Four hops, two pulses, and the glow flashing twice, brighter."""
     pulse = 1 + 0.2 * k
     scale = [_key(0, [1.0, 1.0], EASE_OUT)]
@@ -105,17 +110,34 @@ def _big_win(h: float, k: float, d: float, template: str) -> dict:
     return {"bones": bones, "slots": {"glow": {"color": glow}}}
 
 
-def _dim(h: float, k: float, d: float, template: str) -> dict:
+def _dim(h: float, k: float, d: float, template: str, w: float) -> dict:
     """A losing symbol: it darkens and stays dark (to half its brightness at full intensity)."""
     g = 1 - 0.5 * k
     return {"slots": {"body": {"color": [_key(0, WHITE, EASE_OUT), _key(d, [g, g, g, 1.0])]}}}
 
 
-def _transform(h: float, k: float, d: float, template: str) -> dict:
+def _transform(h: float, k: float, d: float, template: str, w: float) -> dict:
     """A wild expanding: it turns edge-on (scaled to nothing across), flashes, and turns back."""
     scale = [_key(0, [1.0, 1.0], EASE_IN), _key(d / 2, [0.02, 1 + 0.1 * k], EASE_OUT), _key(d, [1.0, 1.0])]
     glow = [_key(0, CLEAR, EASE), _key(d / 2, [1.0, 1.0, 1.0, 0.8 * k], EASE), _key(d, CLEAR)]
     return {"bones": {"root": {"scale": scale}}, "slots": {"glow": {"color": glow}}}
+
+
+def shine_band(w: float, h: float) -> tuple[int, int, float]:
+    """The shine's band for a w x h symbol: its width and height (px; it reaches across the symbol's diagonal
+    leaning SHINE_TILT degrees) and the x its bone starts at, the band wholly left of the symbol."""
+    band, tall = max(4, round(w / 5)), round(math.hypot(w, h) * 1.1)
+    lean = h / 2 * math.tan(math.radians(SHINE_TILT))
+    return band, tall, -(w / 2 + band / 2 + lean)
+
+
+def _shine(h: float, k: float, d: float, template: str, w: float) -> dict:
+    """The band sweeps from left of the symbol to right of it in 80 % of `d`, seen only while it crosses."""
+    travel = -2 * shine_band(w, h)[2]
+    move = [_key(0, [0.0, 0.0], EASE), _key(0.8 * d, [travel, 0.0])]
+    a = 0.9 * k
+    seen = [_key(0, CLEAR), _key(0.1 * d, [1.0, 1.0, 1.0, a]), _key(0.7 * d, [1.0, 1.0, 1.0, a]), _key(0.8 * d, CLEAR)]
+    return {"bones": {"shine": {"translate": move}}, "slots": {"shine": {"color": seen}}}
 
 
 BUILDERS = {
@@ -127,14 +149,22 @@ BUILDERS = {
     "big_win": _big_win,
     "dim": _dim,
     "transform": _transform,
+    "shine": _shine,
 }
 
 
 def clip(
-    name: str, height: float, intensity: float = 0.5, duration: float | None = None, loop=None, template="single"
+    name: str,
+    height: float,
+    intensity: float = 0.5,
+    duration: float | None = None,
+    loop=None,
+    template="single",
+    width: float | None = None,
 ) -> dict:
-    """The animation `name` for a symbol `height` px tall (research 20's defaults unless given)."""
+    """The animation `name` for a symbol `height` px tall and `width` wide (as tall: square; research 20's
+    defaults unless given)."""
     d0, l0 = DEFAULTS[name]
     d = duration or d0
-    body = BUILDERS[name](height, intensity, d, template)
+    body = BUILDERS[name](height, intensity, d, template, height if width is None else width)
     return {"duration": d, "loop": l0 if loop is None else bool(loop), **body}

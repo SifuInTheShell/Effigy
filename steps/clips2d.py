@@ -31,25 +31,29 @@ def run(op, in_dir, out_dir, params):
     rig = json.loads((src / meta["outputs"]["rig"]).read_text(encoding="utf-8"))
     if replace:
         rig["animations"] = {}
-    rig = rig2d.animate(rig, p)
+    images = {a["image"] for atts in rig["attachments"].values() for a in atts.values() if "image" in a}
+    pictures = {i: Image.open(src / i).convert("RGBA") for i in sorted(images)}
+    rig = rig2d.animate(rig, p, pictures)
     if errors := _rig2d.validate(rig):
         raise StepError("failed", f"the rig does not hold: {errors}")
     out = Path(out_dir)
     shutil.copytree(src / "parts", out / "parts", dirs_exist_ok=True)
+    for path, pic in pictures.items():
+        if not (out / path).exists():  # a part the clips added (the shine's band)
+            pic.save(out / path)
     (out / "rig2d.json").write_text(json.dumps(rig, indent=1), encoding="utf-8")
     progress(0.5, "preview")
-    frames = rig2d.preview(rig, Image.open(out / "parts" / "body.png").convert("RGBA"), out)
+    frames = rig2d.preview(rig, pictures, out)
     report = {
         "bones": len(rig["bones"]),
         "slots": len(rig["slots"]),
-        "parts": 1,
+        "parts": len(pictures),
         "size": rig["size"],
         "clips": {n: {"duration": a["duration"], "loop": a["loop"]} for n, a in rig["animations"].items()},
         "preview_frames": frames,
     }
     (out / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
-    outputs = {"rig": "rig2d.json", "part_body": "parts/body.png", "preview": "preview.webp", "report": "report.json"}
-    return {"outputs": outputs, "metrics": report}
+    return {"outputs": rig2d.outputs(pictures), "metrics": report}
 
 
 if __name__ == "__main__":

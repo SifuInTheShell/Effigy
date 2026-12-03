@@ -4,7 +4,9 @@ a place (x, y) is (x, -y), a rotation r degrees is -r radians, a scale the same.
 reference sampler (`_rig2d`), so the scene moves as the sampler, the preview and the Spine export do (Godot's
 Bezier tracks set handles per key, Spine's per segment: baking keeps the targets alike; research 20 §6.2). Draw
 order: each slot's `z_index` is its place in the slot list. Blend: additive and multiply by a CanvasItemMaterial;
-Godot has no screen mode, so screen draws additive (the README says so)."""
+Godot has no screen mode, so screen draws additive (the README says so). A clipping slot (SP2's shine) is a
+`Polygon2D` masking its children (`clip_children` 1: only clip); the slots it clips are drawn under it, each
+placed from its own bone by a `RemoteTransform2D` (Godot clips by the node tree, Spine by the draw order)."""
 
 import math
 
@@ -37,6 +39,36 @@ def _path(rig: dict, bone: str) -> str:
     return "Skeleton2D/" + "/".join(reversed(chain))
 
 
+def _clipped(rig: dict) -> dict[str, str]:
+    """Every slot a clipping slot masks (the slots after it through its end) → that clipping slot."""
+    out, clip, end = {}, None, None
+    for s in rig["slots"]:
+        if clip:
+            out[s["name"]] = clip
+            clip = None if s["name"] == end else clip
+            continue
+        a = rig.get("attachments", {}).get(s["name"], {}).get(s.get("attachment") or "", {})
+        if a.get("type") == "clipping":
+            clip, end = s["name"], a["end"]
+    return out
+
+
+def _slot_path(rig: dict, slot: str, clipped: dict[str, str]) -> str:
+    """A slot's node path: under its bone, or under the clipping slot that masks it."""
+    bone = {s["name"]: s["bone"] for s in rig["slots"]}
+    host = clipped.get(slot)
+    return f"{_path(rig, bone[host])}/{host}/{slot}" if host else f"{_path(rig, bone[slot])}/{slot}"
+
+
+def _relative(src: str, dst: str) -> str:
+    """The NodePath from the node at `src` to the node at `dst` (both from the scene's root)."""
+    a, b = src.split("/"), dst.split("/")
+    k = 0
+    while k < min(len(a), len(b)) and a[k] == b[k]:
+        k += 1
+    return "/".join([".."] * (len(a) - k) + b[k:])
+
+
 def _rest(x: float, y: float, r: float, sx: float, sy: float) -> str:
     """Bone2D's rest pose, Transform2D(x axis, y axis, origin), in Godot's y-down frame."""
     a = -math.radians(r)
@@ -63,7 +95,7 @@ def _track(i: int, path: str, times: list[float], values: list[str]) -> list[str
 
 def scene(rig: dict, name: str, page: str, rects: dict[str, tuple[int, int, int, int]]) -> str:
     """The `.tscn` of `rig`, its pictures on the atlas page `page` at `rects` (image path → x, y, w, h)."""
-    images = sorted({a["image"] for atts in rig.get("attachments", {}).values() for a in atts.values()})
+    images = sorted({a["image"] for atts in rig.get("attachments", {}).values() for a in atts.values() if "image" in a})
     blends = sorted({s.get("blend", "normal") for s in rig["slots"]} & BLEND_MODE.keys())
     animations = list(rig.get("animations", {}))
     lines = [f"[gd_scene load_steps={2 + len(images) + len(blends) + len(animations) + bool(animations)} format=3]", ""]
@@ -88,17 +120,32 @@ def scene(rig: dict, name: str, page: str, rects: dict[str, tuple[int, int, int,
         parent = _path(rig, b["parent"]) if b.get("parent") else "Skeleton2D"
         lines += [f'[node name="{b["name"]}" type="Bone2D" parent="{parent}"]', f"position = {_v2(x, -y)}"]
         lines += [f"rotation = {_n(-math.radians(r))}", f"scale = {_v2(sx, sy)}", f"rest = {_rest(x, y, r, sx, sy)}", ""]
+    clipped = _clipped(rig)
     for z, s in enumerate(rig["slots"]):
         a = rig.get("attachments", {}).get(s["name"], {}).get(s.get("attachment") or "")
-        lines += [f'[node name="{s["name"]}" type="Sprite2D" parent="{_path(rig, s["bone"])}"]', f"z_index = {z}"]
+        bone = _path(rig, s["bone"])
+        if a and a.get("type") == "clipping":
+            corners = ", ".join(f"{_n(x)}, {_n(-y)}" for x, y in a["vertices"])
+            lines += [f'[node name="{s["name"]}" type="Polygon2D" parent="{bone}"]', f"z_index = {z}", "clip_children = 1"]
+            lines += [f"polygon = PackedVector2Array({corners})", ""]
+            continue
+        here = _slot_path(rig, s["name"], clipped)
+        lines.append(f'[node name="{s["name"]}" type="Sprite2D" parent="{here.rsplit("/", 1)[0]}"]')
+        if s["name"] not in clipped:  # a clipped one draws at its mask's z
+            lines.append(f"z_index = {z}")
         if s.get("blend", "normal") in BLEND_MODE:
             lines.append(f'material = SubResource("Material_{s["blend"]}")')
         if (color := s.get("color", [1.0, 1.0, 1.0, 1.0])) != [1.0, 1.0, 1.0, 1.0]:
             lines.append(f"modulate = {_color(color)}")
+        place = [f"position = {_v2(a.get('x', 0), -a.get('y', 0))}"] if a else []
+        place += [f"rotation = {_n(-math.radians(a['rotation']))}"] if a and a.get("rotation") else []
         if a:
-            lines += [f'texture = SubResource("{tex[a["image"]]}")', f"position = {_v2(a.get('x', 0), -a.get('y', 0))}"]
-            if a.get("rotation"):
-                lines.append(f"rotation = {_n(-math.radians(a['rotation']))}")
+            lines.append(f'texture = SubResource("{tex[a["image"]]}")')
+        if s["name"] in clipped:  # its bone places it from where it is in the tree
+            lines += ["", f'[node name="{s["name"]}_place" type="RemoteTransform2D" parent="{bone}"]', *place]
+            lines.append(f'remote_path = NodePath("{_relative(f"{bone}/{s["name"]}_place", here)}")')
+        else:
+            lines += place
         lines.append("")
     if animations:
         first = next((a for a in animations if rig["animations"][a].get("loop")), animations[0])
@@ -128,9 +175,9 @@ def _animation(rig: dict, name: str) -> list[str]:
         if "scale" in timelines:
             lines += _track(i, f"{path}:scale", times, [_v2(p[bone][3], p[bone][4]) for p in poses])
             i += 1
-    slots = {s["name"]: s for s in rig["slots"]}
+    slots, clipped = {s["name"]: s for s in rig["slots"]}, _clipped(rig)
     for slot in an.get("slots", {}):
-        path = f"{_path(rig, slots[slot]['bone'])}/{slot}:modulate"
+        path = f"{_slot_path(rig, slot, clipped)}:modulate"
         colours = [_color(_rig2d.slot_color(rig, name, slots[slot], t)) for t in times]
         lines += _track(i, path, times, colours)
         i += 1

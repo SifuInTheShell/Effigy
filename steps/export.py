@@ -308,7 +308,7 @@ def rig_profile(src: Path, outs: dict, out: Path, name: str, profile: str) -> li
     rig = json.loads((src / outs["rig"]).read_text(encoding="utf-8"))
     if errors := _rig2d.validate(rig):
         raise StepError("failed", f"{outs['rig']} does not hold: {errors}")
-    images = sorted({a["image"] for atts in rig["attachments"].values() for a in atts.values()})
+    images = sorted({a["image"] for atts in rig["attachments"].values() for a in atts.values() if "image" in a})
     pictures = [Image.open(src / i).convert("RGBA") for i in images]
     pages, places = _atlas.pack(pictures, 2048, bleed=2, gap=2)
     files = [f"{name}.png" if len(pages) == 1 else f"{name}_{k}.png" for k in range(len(pages))]

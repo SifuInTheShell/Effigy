@@ -8,7 +8,9 @@ The model (`"rig2d": 1`; y up, pixels, the origin at the asset's anchor):
 - `slots` (draw order = list order): `name`, `bone`, `attachment` (the setup one, or null), `blend` (normal,
   additive, multiply, screen), `color` [r, g, b, a] 0-1.
 - `attachments`: {slot: {name: {"type": "region", "image": a path in the version, "width", "height", "x", "y",
-  "rotation"}}}: the picture's middle at (x, y) in its bone's frame.
+  "rotation"}}}: the picture's middle at (x, y) in its bone's frame; or (SP2's shine) {"type": "clipping",
+  "vertices": [[x, y], ...] (a polygon in its bone's frame), "end": a later slot}: the slots after it, through
+  `end`, are drawn only inside the polygon (Spine's clipping attachment).
 - `animations`: {name: {"duration", "loop", "bones": {bone: {"rotate" | "translate" | "scale": keys}}, "slots":
   {slot: {"color": keys}}}}. A key is {"time", "value", "curve"}: `value` a number (rotate: degrees added to the
   setup rotation), [x, y] (translate: added to the setup place; scale: multiplying the setup scale) or [r, g, b, a]
@@ -53,6 +55,11 @@ def validate(rig: dict) -> list[str]:
             errors.append(f"slot {s.get('name')}: blend one of {BLENDS}")
         if s.get("attachment") and s["attachment"] not in attachments.get(s["name"], {}):
             errors.append(f"slot {s['name']}: no attachment {s['attachment']!r}")
+        for a in attachments.get(s.get("name"), {}).values():
+            if a.get("type", "region") == "clipping" and (
+                len(a.get("vertices", [])) < 3 or a.get("end") not in names[names.index(s["name"]) + 1 :]
+            ):
+                errors.append(f"slot {s['name']}: a clipping polygon has 3 corners or more and ends at a later slot")
     for name, a in rig.get("animations", {}).items():
         if not a.get("duration", 0) > 0:
             errors.append(f"animation {name}: a duration over 0")
@@ -156,9 +163,10 @@ def render(
     """The pose at time `t` drawn on a clear canvas of `size`, the rig's origin at the canvas pixel `origin` (y
     down): every slot in draw order, its region mapped through its bone's world transform (Pillow's affine,
     inverted), tinted by the slot's colour, blended normal (over) or additive (added, its alpha as weight);
-    multiply and screen draw normal here. `pictures`: image path → RGBA Image. The preview's frames."""
+    multiply and screen draw normal here; a clipping polygon masks the slots after it through its end.
+    `pictures`: image path → RGBA Image. The preview's frames."""
     import numpy as np
-    from PIL import Image
+    from PIL import Image, ImageDraw
 
     bones = world(rig, local_pose(rig, animation, t))
     canvas = np.zeros((size[1], size[0], 4), np.float32)
@@ -167,10 +175,20 @@ def render(
     def m3(m):
         return np.array([[m[0], m[1], m[4]], [m[2], m[3], m[5]], [0, 0, 1]], np.float64)
 
+    clip, clip_end = None, None  # the mask (H x W x 1, 0-1) a clipping slot set, and the slot it ends at
     for s in rig["slots"]:
         a = rig.get("attachments", {}).get(s["name"], {}).get(s.get("attachment") or "")
         color = slot_color(rig, animation, s, t)
+        if a and a.get("type") == "clipping":
+            to_canvas = np.linalg.inv(to_world) @ m3(bones[s["bone"]])
+            corners = [tuple((to_canvas @ [x, y, 1])[:2]) for x, y in a["vertices"]]
+            mask = Image.new("L", size)
+            ImageDraw.Draw(mask).polygon(corners, fill=255)
+            clip, clip_end = np.asarray(mask, np.float32)[..., None] / 255, a["end"]
+            continue
         if not a or color[3] <= 0:
+            if s["name"] == clip_end:
+                clip = clip_end = None
             continue
         pic = pictures[a["image"]]
         to_image = np.array([[1, 0, a["width"] / 2], [0, -1, a["height"] / 2], [0, 0, 1]], np.float64)
@@ -180,7 +198,9 @@ def render(
         mode = Image.Resampling.NEAREST if nearest else Image.Resampling.BILINEAR
         layer = np.asarray(pic.transform(size, Image.Transform.AFFINE, tuple(t3[:2].ravel()), mode), np.float32)
         layer = layer / 255 * np.array(color, np.float32)
-        alpha = layer[..., 3:4]
+        alpha = layer[..., 3:4] if clip is None else layer[..., 3:4] * clip
+        if s["name"] == clip_end:
+            clip = clip_end = None
         # the canvas premultiplied while slots are drawn, straight again at the end
         if s.get("blend") == "additive":
             canvas[..., :3] = np.minimum(1, canvas[..., :3] + layer[..., :3] * alpha)

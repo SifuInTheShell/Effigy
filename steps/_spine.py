@@ -3,7 +3,8 @@ of the documented formats (esotericsoftware.com/spine-json-format, the atlas's t
 20 §4). Spine is y up, rotations in degrees counter-clockwise, times in seconds, colours rrggbbaa; a rotate key is
 added to the setup rotation, a translate key to the setup place, a scale key multiplies the setup scale (as in
 rig2d). A key's curve runs to the next key: "stepped", or per value channel a Bezier's two handles in absolute
-time and value (4.0 and later). Spine has no loop flag in its data: the game plays a clip looping or not."""
+time and value (4.0 and later). Spine has no loop flag in its data: the game plays a clip looping or not. A
+clipping attachment (SP2's shine) is Spine's own: its polygon's vertices in the slot's bone frame, its end slot."""
 
 from pathlib import Path
 
@@ -51,11 +52,15 @@ def _keys(keys: list[dict], write) -> list[dict]:
 
 
 def _bounds(rig: dict) -> tuple[float, float, float, float]:
-    """The setup pose's box over every region (x, y, width, height), for the skeleton's own box."""
+    """The setup pose's box over every region it shows (x, y, width, height), for the skeleton's own box: a slot
+    clear in it (the glow, the shine's band waiting beside the symbol) does not count."""
     bones, xs, ys = _rig2d.world(rig, _rig2d.local_pose(rig, None, 0.0)), [], []
     owner = {s["name"]: s["bone"] for s in rig["slots"]}
+    clear = {s["name"] for s in rig["slots"] if s.get("color", [1.0] * 4)[3] <= 0}
     for slot, atts in rig.get("attachments", {}).items():
         for a in atts.values():
+            if a.get("type") == "clipping" or slot in clear:
+                continue
             m = _rig2d.compose(bones[owner[slot]], _rig2d.matrix(a.get("x", 0), a.get("y", 0), a.get("rotation", 0), 1, 1))
             for u in (-a["width"] / 2, a["width"] / 2):
                 for v in (-a["height"] / 2, a["height"] / 2):
@@ -86,6 +91,10 @@ def skeleton(rig: dict, images: str = "./images/") -> dict:
     skin: dict[str, dict] = {}
     for slot, atts in rig.get("attachments", {}).items():
         for name, a in atts.items():
+            if a.get("type") == "clipping":
+                flat = [round(v, 2) for xy in a["vertices"] for v in xy]
+                skin.setdefault(slot, {})[name] = {"type": "clipping", "end": a["end"], "vertexCount": len(a["vertices"]), "vertices": flat}
+                continue
             row = {"x": a.get("x", 0), "y": a.get("y", 0), "width": a["width"], "height": a["height"]}
             if a.get("rotation"):
                 row["rotation"] = a["rotation"]

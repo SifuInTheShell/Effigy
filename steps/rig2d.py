@@ -1,14 +1,18 @@
 """A 2D skeletal rig with its clips from a picture (research 20 SP1; research 21's Animate stage, 2026-12-03).
 
 op run on a version with a picture (`image`, or `key` one of its `image_<k>`: a cut-out, pixel art, an upload) →
-rig2d.json (`steps/_rig2d.py`'s model), parts/body.png, preview.webp (every clip once, 15 fps), report.json.
+rig2d.json (`steps/_rig2d.py`'s model), parts/body.png (and parts/shine.png with the `shine` clip), preview.webp
+(every clip once, 15 fps), report.json.
 params: {kind: "symbol", parts: "whole", size: 256 (px, the longer side; 0 keeps the picture's; pixel art scales by
 whole numbers, nearest), template: single | pivot-bottom | pendulum (SP2: the anchor at the symbol's middle, its
 bottom (it stands and squashes there) or its top (it hangs and sways)), clips: ["idle", "land", "win"] (names
 from `_clips2d.BUILDERS`, or {"name", "intensity", "duration", "loop"}), intensity: 0.5 (0-1, the default of every
 clip), key}. A symbol: one root bone at its anchor, a slot `body` with the picture trimmed to what is opaque, and
-an additive slot `glow` with the same picture, clear in the setup pose, that the wins' flashes light. The exports:
-`export` profiles `spine` and `godot-skeleton2d`; `clips2d` changes the clips of a rig without making it again.
+an additive slot `glow` with the same picture, clear in the setup pose, that the wins' flashes light. The `shine`
+clip (SP2) adds a slot `clip` (a clipping polygon: the picture's outline, the largest island) and, on a bone
+`shine`, an additive slot `shine` (a soft upright band leaning `_clips2d.SHINE_TILT` degrees, clear in the setup
+pose) that sweeps across inside it. The exports: `export` profiles `spine` and `godot-skeleton2d`; `clips2d`
+changes the clips of a rig without making it again.
 """
 
 import json
@@ -56,8 +60,8 @@ def _picture(in_dir: Path, key: str | None) -> tuple[Image.Image, bool, str]:
     return Image.open(in_dir / outs[key]).convert("RGBA"), meta.get("step") in PIXEL_STEPS, meta["version"]
 
 
-def build(picture: Image.Image, pixel: bool, p: dict, source: str) -> tuple[dict, Image.Image]:
-    """(the rig, its one part's picture): research 20 SP1's symbol."""
+def build(picture: Image.Image, pixel: bool, p: dict, source: str) -> tuple[dict, dict[str, Image.Image]]:
+    """(the rig, its parts' pictures by path): research 20 SP1's symbol."""
     box = picture.getchannel("A").getbbox() or (0, 0, picture.width, picture.height)
     part = picture.crop(box)
     if p["size"]:
@@ -84,19 +88,64 @@ def build(picture: Image.Image, pixel: bool, p: dict, source: str) -> tuple[dict
         "animations": {},
         "meta": {"kind": p["kind"], "template": p["template"], "source": source, "pixel_art": pixel},
     }
-    return animate(rig, p), part
+    pictures = {"parts/body.png": part}
+    return animate(rig, p, pictures), pictures
 
 
-def animate(rig: dict, p: dict) -> dict:
-    """`rig` with the clips `p` asks for, made for its height and template (`clips2d` calls it on a made rig)."""
+def add_shine(rig: dict, pictures: dict[str, Image.Image]) -> None:
+    """The `shine` clip's parts, once: the clipping slot round the body and the band's bone and slot inside it."""
+    import numpy as np
+
+    from steps import _engine2d
+
+    if any(b["name"] == "shine" for b in rig["bones"]):
+        return
+    body = rig["attachments"]["body"]["body"]
+    part, (w, h) = pictures[body["image"]], rig["size"]
+    frame = {"frames": [{"frame": {"x": 0, "y": 0, "w": part.width, "h": part.height}}]}
+    tolerance, outline = max(1.0, max(w, h) / 100), []
+    while not outline or len(outline) > 64:  # a clipping polygon costs Spine per corner: keep it short
+        outline = _engine2d.collision_polygon(part, frame, tolerance) or [(0, 0), (w, 0), (w, h), (0, h)]
+        tolerance *= 2
+    sx, sy = w / part.width, h / part.height  # the part's pixels to the rig's (the same unless scaled)
+    vertices = [[round(x * sx - w / 2, 2), round(h / 2 - y * sy + body["y"], 2)] for x, y in outline]
+    band, tall, start = _clips2d.shine_band(w, h)
+    across = np.exp(-(((np.arange(band) + 0.5) / band - 0.5) / 0.22) ** 2)  # soft at both sides
+    if rig["meta"].get("pixel_art"):
+        across = (across > 0.5) * 0.8  # hard, as the pixels are
+    alpha = np.round(255 * np.tile(across, (tall, 1))).astype(np.uint8)
+    pictures["parts/shine.png"] = Image.fromarray(np.dstack([np.full_like(alpha, 255)] * 3 + [alpha]), "RGBA")
+    rig["bones"].append({"name": "shine", "parent": "root", "length": 0, "x": round(start, 2), "y": body["y"], "rotation": 0})
+    glow = next(k for k, s in enumerate(rig["slots"]) if s["name"] == "glow")
+    rig["slots"][glow:glow] = [
+        {"name": "clip", "bone": "root", "attachment": "clip", "blend": "normal", "color": [1.0, 1.0, 1.0, 1.0]},
+        {"name": "shine", "bone": "shine", "attachment": "shine", "blend": "additive", "color": [1.0, 1.0, 1.0, 0.0]},
+    ]
+    rig["attachments"]["clip"] = {"clip": {"type": "clipping", "vertices": vertices, "end": "shine"}}
+    region = {"type": "region", "image": "parts/shine.png", "width": band, "height": tall, "x": 0, "y": 0}
+    rig["attachments"]["shine"] = {"shine": region | {"rotation": -_clips2d.SHINE_TILT}}
+
+
+def animate(rig: dict, p: dict, pictures: dict[str, Image.Image]) -> dict:
+    """`rig` with the clips `p` asks for, made for its size and template (`clips2d` calls it on a made rig); the
+    `shine` clip adds its parts to the rig and their pictures to `pictures`."""
+    w, h = rig["size"]
     for c in p["clips"]:
-        intensity = float(c.get("intensity", p["intensity"]))
-        made = _clips2d.clip(c["name"], rig["size"][1], intensity, c.get("duration"), c.get("loop"), rig["meta"]["template"])
+        if c["name"] == "shine":
+            add_shine(rig, pictures)
+        k, template = float(c.get("intensity", p["intensity"])), rig["meta"]["template"]
+        made = _clips2d.clip(c["name"], h, k, c.get("duration"), c.get("loop"), template, width=w)
         rig["animations"][c["name"]] = made
     return rig
 
 
-def preview(rig: dict, part: Image.Image, out: Path) -> int:
+def outputs(pictures: dict[str, Image.Image]) -> dict:
+    """The version's outputs: the rig, every part (`part_<name>`), the preview, the report."""
+    parts = {f"part_{Path(k).stem}": k for k in pictures}
+    return {"rig": "rig2d.json", **parts, "preview": "preview.webp", "report": "report.json"}
+
+
+def preview(rig: dict, pictures: dict[str, Image.Image], out: Path) -> int:
     """preview.webp: every clip once, one after another; returns the frames."""
     w, h = rig["size"]
     size, origin = (2 * w, round(2.5 * h)), (w, round(1.5 * h))
@@ -106,7 +155,6 @@ def preview(rig: dict, part: Image.Image, out: Path) -> int:
         for k in range(n):
             if len(frames) >= PREVIEW_MOST:
                 break
-            pictures = {"parts/body.png": part}
             nearest = rig["meta"].get("pixel_art", False)
             frames.append(_rig2d.render(rig, pictures, name, k / PREVIEW_FPS, size, origin, nearest))
             durations.append(round(1000 / PREVIEW_FPS))
@@ -122,25 +170,25 @@ def run(op, in_dir, out_dir, params):
     p, out = _params(params), Path(out_dir)
     picture, pixel, source = _picture(Path(in_dir), p.get("key"))
     progress(0.2, f"rig: {p['kind']}, clips {', '.join(c['name'] for c in p['clips'])}")
-    rig, part = build(picture, pixel, p, source)
+    rig, pictures = build(picture, pixel, p, source)
     if errors := _rig2d.validate(rig):
         raise StepError("failed", f"the rig does not hold: {errors}")
     (out / "parts").mkdir(parents=True, exist_ok=True)
-    part.save(out / "parts" / "body.png")
+    for path, pic in pictures.items():
+        pic.save(out / path)
     (out / "rig2d.json").write_text(json.dumps(rig, indent=1), encoding="utf-8")
     progress(0.5, "preview")
-    frames = preview(rig, part, out)
+    frames = preview(rig, pictures, out)
     report = {
         "bones": len(rig["bones"]),
         "slots": len(rig["slots"]),
-        "parts": 1,
+        "parts": len(pictures),
         "size": rig["size"],
         "clips": {n: {"duration": a["duration"], "loop": a["loop"]} for n, a in rig["animations"].items()},
         "preview_frames": frames,
     }
     (out / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
-    outputs = {"rig": "rig2d.json", "part_body": "parts/body.png", "preview": "preview.webp", "report": "report.json"}
-    return {"outputs": outputs, "metrics": report}
+    return {"outputs": outputs(pictures), "metrics": report}
 
 
 if __name__ == "__main__":
