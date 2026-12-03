@@ -53,6 +53,7 @@ ALL = READ_ONLY | {
     "cancel_job",
     "validate",
     "export",
+    "export_atlas",  # research 21's 2D-3
     "open_in_blender",
     "pull_from_blender",
     "edit_texture",
