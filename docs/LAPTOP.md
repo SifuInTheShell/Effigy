@@ -174,3 +174,26 @@ Needs the Setup card **Texture detail** (Z-Image comes with it). No new download
   larger: describe it (the job list at the bottom of the app shows the error, the `run.bat` window has more) and stop.
 - After all five pass: tick the acceptance in IMPLEMENTATION M64 to M68, update HANDOVER §1 and §2, and move
   this file to `docs/archive/`.
+
+## 10. The 2D workflow (research 20 and 21), branch `sp3-backgrounds`
+
+Written on 2026-12-03 on a machine without an NVIDIA GPU and without uv, ruff or npm: the CPU tests of the 2D steps
+ran there with the system Python (numpy, Pillow, pytest; trimesh and scipy stubbed), nothing else did.
+`sp3-backgrounds` holds every 2D branch below it, one stack from `plan-2d`: `2d-journey`, `2d-collision`, `2d-atlas`,
+`sp1-rig2d`, `2d-tileset`, `sp2-clips`, `2d-nineslice`, `sp2-shine`, `sp2-stack`, `2d-kits`. What each one built:
+IMPLEMENTATION "The 2D track".
+
+- [ ] `git switch sp3-backgrounds`, `uv run ruff format .` (much of it was written without the formatter),
+  `uv run ruff check .`; commit the formatting.
+- [ ] `uv run pytest tests/test_atlas.py tests/test_export_2d.py tests/test_tileset.py tests/test_rig2d.py
+  tests/test_nineslice.py tests/test_kits.py tests/test_brief.py tests/test_mcp_server.py`, then the whole suite.
+- [ ] `ui/`: the build and the Playwright smoke tests (the 2D stages, the atlas, the nine-slice panel, the kit).
+- [ ] A kit: New asset → A 2D picture or sprite → A set drawn alike, three icons with pixel art on: three assets in
+  the folder, drawn alike; select them in the Library and pack one atlas.
+- [ ] A UI panel: a picture of kind UI panel, then Parts → Nine-slice panel: the magenta lines on the border's inner
+  edge; export godot-2d: in Godot the NinePatchRect keeps its corners when resized; the StyleBoxTexture on a Button.
+- [ ] Two seamless tiles → Tile transitions → export godot-2d: paint in terrain mode.
+- [ ] Godot 4 (godot-skeleton2d): a symbol playing win and shine (the band only inside the outline: a Polygon2D with
+  clip_children and a RemoteTransform2D), a stack of letters, a background from layers (ambient: no edge shows).
+  Spine 4.2: Import Data of the spine export, the shine's clipping.
+- [ ] What fails goes into its milestone's note in IMPLEMENTATION "The 2D track".
