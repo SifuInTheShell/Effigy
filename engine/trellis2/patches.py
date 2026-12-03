@@ -357,6 +357,9 @@ def lazy_flow_models(models_module) -> None:
             header = json.loads(f.read(n))
         header.pop("__metadata__", None)
         keys = set(header)
+        # to_empty() leaves a weight the file lacks as whatever the GPU held: refuse, never generate from it
+        if missing := [k for k, _ in model.named_parameters() if k not in keys]:
+            raise RuntimeError(f"{file.name} lacks {len(missing)} weights, e.g. {missing[:3]}")
         extra = {k: b.cpu() for k, b in model.named_buffers() if k not in keys}
         model.to("meta")
         torch.cuda.empty_cache()
