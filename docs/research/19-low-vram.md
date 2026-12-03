@@ -1,6 +1,8 @@
 # 19. 8 GB cards and 16 GB of RAM: the Fast model on smaller machines
 
-Status: plan, proposed 2026-11-26, nothing built. Source: andrakis/TRELLIS.2-stableprojectorz at `269b74c` (MIT,
+Status: M73's switch and M74 built on branch `low-vram` (2026-12-03, with C1, PR #34: the flow models off the host,
+which covers M76's goal by another way), not run or measured yet: `docs/LAPTOP.md` part 9, IMPLEMENTATION
+"Low VRAM". Plan as proposed 2026-11-26 below. Source: andrakis/TRELLIS.2-stableprojectorz at `269b74c` (MIT,
 built on IgorAherne/TRELLIS.2-stableprojectorz, which first fitted TRELLIS.2 onto 8 GB cards), compared line by line
 with our vendored `engine/trellis2/trellis2` and `engine/trellis2/patches.py`. Every saving below is the fork's claim
 or an estimate; none has been measured on our build yet.

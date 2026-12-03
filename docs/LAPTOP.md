@@ -174,3 +174,54 @@ Needs the Setup card **Texture detail** (Z-Image comes with it). No new download
   larger: describe it (the job list at the bottom of the app shows the error, the `run.bat` window has more) and stop.
 - After all five pass: tick the acceptance in IMPLEMENTATION M64 to M68, update HANDOVER §1 and §2, and move
   this file to `docs/archive/`.
+
+## 9. Low VRAM (research 19 M73 + M74) and C1 (PR #34), branch `low-vram`
+
+Written on 2026-12-03 on a machine without an NVIDIA GPU and without uv or ruff: nothing below has run, the tests
+and ruff included. What it is: IMPLEMENTATION "Flow models off the host" (C1) and "Low VRAM"; PATCHES.md 17-19.
+
+- [ ] **Get it and the checks.** `git fetch origin`, `git switch low-vram`, `uv sync --frozen`,
+  `set UV_PROJECT_ENVIRONMENT=.venv-ml` and `uv sync --frozen --group ml`, then:
+  ```
+  uv run pytest -q
+  .venv-ml\Scripts\python -m pytest -q tests\test_engine_patches.py tests\test_trellis2_step.py tests\test_gpu_safeguards.py
+  uv run ruff check . && uv run ruff format --check .
+  ```
+  New: `test_low_vram_decoder_matches_upstream`, `test_explicit_gemm_chunked_matches_the_gather` (CPU), and C1's
+  `test_lazy_flow_models_stream_weights_onto_the_gpu_and_drop_them` (GPU).
+- [ ] **Three inputs.** In the app, Prepare `tests/fixtures/golden/crate.png` and `anvil.png` (the anvil OOMed on
+  AMD before patch 18's chunks) and a character (the viking's image). Each run below takes such a prep version's
+  folder (`library\<asset>\<NNN_prep>`, holding `image_rgb.png`).
+- [ ] **How a run is made.** The app closed (no other GPU job), a `cmd` in the repo, one run at a time:
+  ```
+  set PYTORCH_CUDA_ALLOC_CONF=backend:cudaMallocAsync
+  set EFFIGY_MODELS=<the models folder Setup shows>
+  set EFFIGY_VRAM_BUDGET_GB=6.7
+  set EFFIGY_LOW_VRAM=1
+  mkdir scratch\lv\crate-fast-8-on
+  .venv-ml\Scripts\python -m steps.trellis2 --in library\<crate>\<NNN_prep> --out scratch\lv\crate-fast-8-on --params @scratch\lv\fast.json
+  ```
+  `scratch\lv\fast.json` holds `{"weights": "fast", "seed": 7}` (Faithful: `"weights": "faithful"`; at 1536 add
+  `"pipeline_type": "1536_cascade"`). `EFFIGY_VRAM_BUDGET_GB` caps torch as the app caps a step on that card
+  (`presets.budget_gb`: 6.7 for 8 GB, 10.7 for 12 GB; `set EFFIGY_VRAM_BUDGET_GB=` for the whole card).
+  `EFFIGY_LOW_VRAM`: 1 on, 0 off, `decoder` the decoder's part only; unset, the budget decides. The last line
+  printed is the result: record `low_vram`, `peak_vram_gb`, `peak_reserved_gb`, `seconds_sample`, `voxels`,
+  `faces_hi`, and the whole card's peak from a second window:
+  `nvidia-smi --query-gpu=memory.used --format=csv,noheader -lms 500`.
+- [ ] **Fast on an 8 GB budget**, each of the three inputs, seed 7:
+  1. the whole card, `EFFIGY_LOW_VRAM=0`: the baseline (phase0: 8.1 GB allocated, 9.0 reserved);
+  2. budget 6.7, `decoder`;
+  3. budget 6.7, `1`. **Pass:** no out-of-memory, `peak_reserved_gb` ≤ 6.5, the whole card ≤ 8 GB.
+  Then 1 against 3: `voxels` equal, `faces_hi` within 0.1 %, the two `hi.glb` side by side with no new holes or
+  dents; `seconds_sample` 3 over 1 is the slowdown an 8 GB card pays. If 3 runs out of memory, the message names
+  the allocation: in a conv's neighbour map → M75 next; elsewhere, say where.
+- [ ] **Faithful** (Pixal3D), the crate and the character: the whole card with `0` and with `1` (does its decode
+  drop?); budget 10.7 with `1` (a 12 GB card); at 1536 on the whole card with `1` (does `faithful-hd` fit 16 GB
+  now?).
+- [ ] **Texture** once: the app's Retexture on a UV-mapped version with `EFFIGY_LOW_VRAM=1` set before starting
+  the app (`run.bat`): the version's `meta.json` metrics say `low_vram: "on"`; the textures look as without it.
+- [ ] **C1 on this laptop:** the app as usual, Fast and Faithful from the UI: the step process's memory in Task
+  Manager at load and at its peak (C1 measured 7.0 and 7.3 GB on a 4090 desktop), and after a reboot (a cold file
+  cache) the first generate's time against a second one.
+- [ ] **Record** it all in a new `docs/bench/m73-m74.md` (the inputs, the numbers per run, what was seen). The
+  next step is M77: the patched peaks into `server/presets.py`, so Setup offers Fast on an 8 GB card.

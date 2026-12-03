@@ -164,10 +164,11 @@ def test_low_vram_decoder_matches_upstream(monkeypatch):
     decoder (predicts its subdivision) and the texture decoder (given it) decode the same with the low-VRAM
     blocks as upstream, a block of 1 row to all rows at a time. The convs are a pointwise stand-in: FlexGEMM needs
     a GPU, and 19 never touches the convs."""
-    from engine.trellis2 import patches
     from trellis2.models.sc_vaes import sparse_unet_vae as vae
     from trellis2.modules import sparse as sp
     from trellis2.modules.sparse.conv import config
+
+    from engine.trellis2 import patches
 
     class PointConv(torch.nn.Linear):
         def __init__(self, ci, co, kernel_size, *_, **__):
@@ -179,8 +180,8 @@ def test_low_vram_decoder_matches_upstream(monkeypatch):
     monkeypatch.setattr(sp, "SparseConv3d", PointConv)
     torch.manual_seed(3)
     shape = dict(model_channels=[32, 16, 8], latent_channels=4, num_blocks=[1, 2, 1])
-    shape |= dict(block_type=["SparseConvNeXtBlock3d"] * 3, up_block_type=["SparseResBlockC2S3d"] * 2)
-    shape |= dict(block_args=[{}] * 3)
+    shape |= dict(block_type=["SparseConvNeXtBlock3d"] * 3, block_args=[{}] * 3)
+    shape |= dict(up_block_type=["SparseResBlockC2S3d"] * 2)
     decoders = [vae.SparseUnetVaeDecoder(7, **shape).eval()]
     decoders.append(vae.SparseUnetVaeDecoder(6, pred_subdiv=False, **shape).eval())
     for d in decoders:
@@ -210,3 +211,24 @@ def test_low_vram_decoder_matches_upstream(monkeypatch):
     assert config.FLEX_GEMM_ALGO == algo and not patches.LOW_VRAM
     with torch.no_grad():  # and off again: upstream's own
         torch.testing.assert_close(decode()[0].feats, want[0].feats, rtol=0, atol=0)
+
+
+def test_explicit_gemm_chunked_matches_the_gather(monkeypatch):
+    """18: the submanifold conv a block of rows at a time equals upstream's whole gather + matmul, missing
+    neighbours (0xFFFFFFFF) reading zeros, with and without a bias, 1 row to all rows a block."""
+    from engine.trellis2 import patches
+
+    torch.manual_seed(4)
+    n, ci, co = 37, 5, 3
+    feats, weight, bias = torch.randn(n, ci), torch.randn(co, 3, 3, 3, ci), torch.randn(co)
+    nmap = torch.randint(0, n, (n, 27))
+    nmap[torch.rand(n, 27) < 0.3] = 0xFFFFFFFF
+    pad = torch.cat([feats, feats.new_zeros(1, ci)])
+    gathered = pad[torch.where(nmap == 0xFFFFFFFF, n, nmap)]  # [n, 27, ci]
+    want = torch.einsum("nvc,ovc->no", gathered, weight.reshape(co, 27, ci))
+    for chunk in (1, 27 * ci * 4 * 5, 2**30):  # 1 row, 5 rows, all rows a block
+        monkeypatch.setattr(patches, "IM2COL_CHUNK", chunk)
+        cache = {"neighbor_map": nmap.clone()}  # FlexGEMM's is uint32: .long() copies; int64 is edited in place
+        torch.testing.assert_close(patches.submconv_explicit_chunked(feats, cache, weight), want)
+        got = patches.submconv_explicit_chunked(feats, {"neighbor_map": nmap.clone()}, weight, bias)
+        torch.testing.assert_close(got, want + bias)

@@ -192,7 +192,8 @@ def low_vram(weights: str, pipeline_type: str = "1024_cascade") -> str:
     if mode is None:
         peak = (PEAK_HD_GB if pipeline_type == "1536_cascade" else PEAK_GB)[weights]
         mode = "on" if budget_gb() is not None and budget_gb() < peak else "off"
-    set_low_vram(mode != "off", "pixal3d" if weights == "faithful" else "trellis2", gemm=mode == "on")
+    package = "pixal3d" if weights == "faithful" else "trellis2"
+    set_low_vram(mode != "off", package, gemm=mode == "on")
     return mode
 
 

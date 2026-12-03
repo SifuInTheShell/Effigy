@@ -2734,7 +2734,31 @@ read onto the GPU at their stage and dropped after, not held in host RAM. `prese
 `RAM_HD_GB` 28 → 12. RTX 4090, 32 GB, the lantern, physical peak of a whole generate: Faithful 19.4 at load
 alone → 7.3, Fast 7.0, Faithful at 1536 11.1. `faithful-hd` as a job: 126 s, 18.7 GB VRAM, free RAM never
 under 11.3 GB. Each stage reads its file again (Pixal3D's are fp32, 5.5 GB); Faithful took 59 s against 87-118 s
-before. Not measured: the 16 GB laptop, a cold file cache.
+before. Not measured: the 16 GB laptop, a cold file cache. Review (2026-12-03): a file that lacks one of the
+model's weights is refused (`to_empty` would have left it as whatever the GPU held).
+
+### Low VRAM: research 19 M73 + M74 (2026-12-03, `low-vram`, with C1)
+
+- A trellis2 run (op `generate` or `texture`) whose budget is below its pipeline's measured peak
+  (`steps/trellis2.PEAK_GB`, `PEAK_HD_GB` = `presets.VRAM_GB` / `HD_GB`: an 8–12 GB card) takes PATCHES.md 18,
+  the sparse convs on the chunked explicit GEMM (AMD's, now on NVIDIA too), and 19, the decoders' LayerNorms,
+  ConvNeXt MLP and final cast + LayerNorm + output layer a block of rows at a time with large skip branches parked
+  on the CPU. Decided per run (`steps/trellis2.low_vram` → `patches.set_low_vram`; a resident worker's budget
+  changes per request); `EFFIGY_LOW_VRAM=1|0|decoder` forces on, off, or the decoder's part only. Metrics
+  `low_vram`, `peak_reserved_gb`.
+- Files: `engine/trellis2/patches.py`, `engine/pixal3d/patches.py`, `steps/trellis2.py`,
+  `tests/test_engine_patches.py`, `engine/trellis2/PATCHES.md`.
+- Skipped (ponytail): `gpu_report --emulate-gb` → the step run alone with `EFFIGY_VRAM_BUDGET_GB` is capped at that
+  card's budget (`_cap_vram`) and records its peaks (`docs/LAPTOP.md` part 9); M75, the neighbour map on the CPU →
+  add if 18 + 19 leave the decode over ~6.5 GB at an 8 GB card's 6.7; M76 → C1 (above) takes the flow models off
+  the host, its fp16 twins and `MIMALLOC_PURGE_DELAY` only if C1's measured RAM falls short on a 16 GB PC; M77 →
+  once the patched peaks are measured: until then the app still refuses Fast on an 8 GB card (`VRAM_GB` fast 9.0).
+- Acceptance:
+  - [ ] `pytest tests/test_engine_patches.py` (`test_low_vram_decoder_matches_upstream`,
+    `test_explicit_gemm_chunked_matches_the_gather`), the whole suite, ruff — not run: written on a machine
+    without uv or ruff (the owner's word).
+  - [ ] `docs/LAPTOP.md` part 9: Fast within 6.5 GB reserved at an 8 GB budget on three assets, the meshes as
+    without it, the time it costs; Faithful at 12 and at 1536 on 16 GB; C1 on the 16 GB laptop — needs GPU, not run.
 
 ### Batch import (research 18, 2026-11-10, `batch-import`)
 
