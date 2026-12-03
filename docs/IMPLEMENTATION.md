@@ -3181,6 +3181,14 @@ Research 21 (2026-12-03) plans the 2D side as a workflow of its own (2D-1 … 2D
   keeps its notch, nothing traced from an empty frame, the export's defaults both ways) — not run: written on a
   machine without uv (the owner's word, 2026-12-03). Godot's import of the scene: `docs/bench/engine-import.md`'s
   recipe, needs Godot, not run.
+- **2D-1 The stages** (2026-12-03, `2d-journey`): the 2D task row is Picture, Clean, Parts, Animate, Finish
+  (`ui/src/workflow.ts` `TASKS_2D`; Material joins with 2D-4); the 2D tools and `taskOf` follow (research 21
+  §5). The smoke tests' stage names updated; not run (no npm or Playwright on that machine).
+- **2D-3 The atlas, part 1** (2026-12-03, `2d-atlas`): `steps/_atlas.pack` (MaxRects, best short side fit, no
+  rotation, an edge bleed and a gap per picture, pages of up to 2048 px cropped to powers of two, deterministic);
+  `tests/test_atlas.py`, not run. Part 2, the set's export (a library folder's 2D assets into one atlas, Godot
+  `AtlasTexture`s and `SpriteFrames` into its pages, Paper2D's json): to come, a contract change (§3.5's API and
+  the export row).
 
 Pictures, pixel art, sprite sheets from the 3D characters, parallax layers, tiles, an in-app pixel editor and
 2D exports for Godot; everything local, no video models, no external editor (owner, 2026-10-12). The §3.2 rows
