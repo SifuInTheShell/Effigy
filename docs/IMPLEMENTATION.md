@@ -2729,7 +2729,7 @@ trigger yet, PLAN §7), generic rigs (M59, dropped 2026-10-13 by the owner (Skin
 
 ### Flow models off the host (C1, 2026-11-22, `c1-lazy-weights`)
 
-`engine/trellis2/patches.lazy_flow_models` (PATCHES.md row 14): TRELLIS.2's and Pixal3D's flow models are
+`engine/trellis2/patches.lazy_flow_models` (PATCHES.md row 17): TRELLIS.2's and Pixal3D's flow models are
 read onto the GPU at their stage and dropped after, not held in host RAM. `presets.RAM_GB` trellis2 20 → 8,
 `RAM_HD_GB` 28 → 12. RTX 4090, 32 GB, the lantern, physical peak of a whole generate: Faithful 19.4 at load
 alone → 7.3, Fast 7.0, Faithful at 1536 11.1. `faithful-hd` as a job: 126 s, 18.7 GB VRAM, free RAM never

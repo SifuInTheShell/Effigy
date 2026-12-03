@@ -327,7 +327,7 @@ def skip_random_init(models_module) -> None:
     models_module.from_pretrained = from_pretrained
 
 
-# --- 14. flow models off the host: built on the GPU at their stage, dropped after ----------------
+# --- 17. flow models off the host: built on the GPU at their stage, dropped after ----------------
 
 
 def lazy_flow_models(models_module) -> None:
