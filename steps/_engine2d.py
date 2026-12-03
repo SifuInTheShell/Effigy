@@ -1,6 +1,7 @@
 """The 2D exports' files (research 15 §5.8, M53): a sprite sheet + its Aseprite json-array data → Godot 4's
-`SpriteFrames` resource and an `AnimatedSprite2D` scene, Unreal Paper2D's sprite-sheet json, and the 2D checklist.
-Text writers only: no engine is called here (the engine checks are in docs/bench/engine-import.md)."""
+`SpriteFrames` resource and an `AnimatedSprite2D` scene, Unreal Paper2D's sprite-sheet json, and the 2D checklist;
+the collision outline traced from the frames (research 21's 2D-2). Text writers only: no engine is called here (the
+engine checks are in docs/bench/engine-import.md)."""
 
 import json
 import re
@@ -71,24 +72,60 @@ def godot_sprite_frames(data: dict, sheet_file: str) -> str:
     return "\n".join(lines)
 
 
-def godot_scene(node: str, frames_file: str, data: dict, feet: int) -> str:
+def collision_polygon(sheet: Image.Image, data: dict, tolerance: float = 1.0) -> list[tuple]:
+    """Research 21's 2D-2: the outline of what any frame covers (alpha over half: every pose inside it), in the
+    cell's pixels from its top left through the boundary pixels' middles, simplified to `tolerance` pixels
+    (Douglas-Peucker). The largest island only; [] when nothing is opaque. ponytail: one shape for the sprite,
+    per-frame hitboxes when a game needs them."""
+    import cv2
+
+    a = np.asarray(sheet.convert("RGBA"))[..., 3] > 127
+    frames = [f["frame"] for f in data["frames"]]
+    union = np.zeros((max(r["h"] for r in frames), max(r["w"] for r in frames)), np.uint8)
+    for r in frames:
+        union[: r["h"], : r["w"]] |= a[r["y"] : r["y"] + r["h"], r["x"] : r["x"] + r["w"]]
+    contours, _ = cv2.findContours(union, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if not contours:
+        return []
+    poly = cv2.approxPolyDP(max(contours, key=cv2.contourArea), tolerance, True)[:, 0]
+    return [(x + 0.5, y + 0.5) for x, y in poly.tolist()] if len(poly) >= 3 else []
+
+
+def godot_scene(node: str, frames_file: str, data: dict, feet: int, polygon=()) -> str:
     """An `AnimatedSprite2D` scene: nearest filtering, the first animation playing, and the figure standing on the
-    node's origin (its feet at y 0, its middle at x 0), so placing it in a level puts it on the ground."""
+    node's origin (its feet at y 0, its middle at x 0), so placing it in a level puts it on the ground. With a
+    `polygon` (`collision_polygon`) the root is a `StaticBody2D` holding the sprite and a `CollisionPolygon2D` of
+    that outline in the same frame: the game changes the body's type (Area2D, CharacterBody2D) as it needs."""
     first = _tags(data)[0][0]
     w = data["frames"][0]["frame"]["w"]
+    ox, oy = -(w // 2), -(feet + 1)
+    head = [
+        "[gd_scene load_steps=2 format=3]",
+        "",
+        f'[ext_resource type="SpriteFrames" path="{frames_file}" id="1_frames"]',
+        "",
+    ]
+    sprite = [
+        "texture_filter = 1",
+        'sprite_frames = ExtResource("1_frames")',
+        f'animation = &"{_gd(first)}"',
+        f'autoplay = "{_gd(first)}"',
+        "centered = false",
+        f"offset = Vector2({ox}, {oy})",
+        "",
+    ]
+    if not polygon:
+        return "\n".join([*head, f'[node name="{_node(node)}" type="AnimatedSprite2D"]', *sprite])
+    points = ", ".join(f"{x + ox:g}, {y + oy:g}" for x, y in polygon)
     return "\n".join(
         [
-            "[gd_scene load_steps=2 format=3]",
+            *head,
+            f'[node name="{_node(node)}" type="StaticBody2D"]',
             "",
-            f'[ext_resource type="SpriteFrames" path="{frames_file}" id="1_frames"]',
-            "",
-            f'[node name="{_node(node)}" type="AnimatedSprite2D"]',
-            "texture_filter = 1",
-            'sprite_frames = ExtResource("1_frames")',
-            f'animation = &"{_gd(first)}"',
-            f'autoplay = "{_gd(first)}"',
-            "centered = false",
-            f"offset = Vector2({-(w // 2)}, {-(feet + 1)})",
+            '[node name="Sprite" type="AnimatedSprite2D" parent="."]',
+            *sprite,
+            '[node name="Collision" type="CollisionPolygon2D" parent="."]',
+            f"polygon = PackedVector2Array({points})",
             "",
         ]
     )
@@ -236,6 +273,19 @@ UNREAL_TILE_README = """{name}: a seamless {w} x {h} tile for Unreal's Paper2D (
 Enable the Paper2D plugin and import {name}.png. For crisp pixels set its Texture Group to 2D Pixels (unfiltered)
 and Compression to UserInterface2D. Right-click it, Sprite Actions, Create Tile Set (tile size {w} x {h}), then
 Create Tile Map from the tile set and paint: the tile repeats with no visible edge.
+"""
+
+# research 21's 2D-2: what a README adds when the export traced a collision outline
+GODOT_COLLISION = """
+{name}.tscn's root is a StaticBody2D holding the sprite and a CollisionPolygon2D traced from it ({n} points): it
+collides as placed. Change the body's type (Area2D, CharacterBody2D) as your game needs, or delete the Collision
+node. Export again with collision off for a sprite without it.
+"""
+
+UNREAL_COLLISION = """
+{name}.collision.json is the sprite's outline as a polygon ({n} points, pixels from the pivot at the bottom centre,
+y down) for your own collision; Paper2D can also make one from the texture's alpha in the sprite's collision
+settings.
 """
 
 UNREAL_README = """{name}: a sprite sheet for Unreal's Paper2D (Effigy's unreal-2d export)

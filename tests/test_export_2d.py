@@ -151,3 +151,71 @@ def test_the_2d_checklist(tmp_path):
     items = json.loads((out2 / "checklist.json").read_text())["items"]
     assert items["hard_alpha"] == {"status": "warn", "value": 1}
     assert items["stray_pixels"] == {"status": "warn", "value": 1}
+
+
+def _one_frame(root, mask, name="020_pixelize"):
+    """A one-frame sheet (a prop) whose opaque pixels are `mask`."""
+    a = np.zeros((*mask.shape, 4), np.uint8)
+    a[mask] = (90, 140, 60, 255)
+    sheet, data = _sheet.pack([("f0", Image.fromarray(a, "RGBA"))], [], [100])
+    d = root / name
+    d.mkdir(parents=True)
+    sheet.save(d / "sheet.png")
+    (d / "sheet.json").write_text(json.dumps(data))
+    meta = {"version": name, "asset_id": "bush", "licenses": []}
+    meta["outputs"] = {"sheet": "sheet.png", "data": "sheet.json"}
+    (d / "meta.json").write_text(json.dumps(meta))
+    return d, sheet, data
+
+
+def test_collision_outline_of_a_disc_and_an_l(tmp_path):
+    """2D-2: the outline runs through the boundary pixels' middles, a disc stays round, an L keeps its notch."""
+    import cv2
+
+    yy, xx = np.mgrid[:32, :32]
+    _, sheet, data = _one_frame(tmp_path, (xx - 16) ** 2 + (yy - 16) ** 2 <= 100, "010_disc")
+    poly = np.array(_engine2d.collision_polygon(sheet, data))
+    r = np.hypot(poly[:, 0] - 16.5, poly[:, 1] - 16.5)
+    assert len(poly) >= 8 and r.min() >= 8.5 and r.max() <= 10.5
+    ell = np.zeros((24, 24), bool)
+    ell[2:22, 2:22] = True
+    ell[2:12, 12:22] = False  # the notch: the top right quarter
+    _, sheet, data = _one_frame(tmp_path, ell, "020_ell")
+    poly = np.array(_engine2d.collision_polygon(sheet, data), np.float32)
+    assert cv2.pointPolygonTest(poly, (17.0, 6.0), False) < 0  # in the notch: outside
+    assert cv2.pointPolygonTest(poly, (6.0, 17.0), False) > 0
+    assert abs(cv2.contourArea(poly) - ell.sum()) < 0.15 * ell.sum()
+    _, sheet, data = _one_frame(tmp_path, np.zeros((8, 8), bool), "030_empty")
+    assert _engine2d.collision_polygon(sheet, data) == []
+
+
+def test_export_traces_collision_for_a_prop_not_an_animation(tmp_path):
+    yy, xx = np.mgrid[:32, :32]
+    src, _, _ = _one_frame(tmp_path / "a", (xx - 16) ** 2 + (yy - 16) ** 2 <= 100)
+    out = tmp_path / "out"
+    out.mkdir()
+    r = export.run("run", str(src), str(out), {"profile": "godot-2d"})
+    scene = (out / "godot-2d" / "bush.tscn").read_text()
+    assert '[node name="bush" type="StaticBody2D"]' in scene
+    assert '[node name="Sprite" type="AnimatedSprite2D" parent="."]' in scene
+    assert re.search(r"polygon = PackedVector2Array\(-?[\d.]+, -?[\d.]+, ", scene)
+    assert "CollisionPolygon2D" in (out / "godot-2d" / "README.txt").read_text()
+    assert "bush.tscn" in r["outputs"]
+    out2 = tmp_path / "out2"
+    out2.mkdir()
+    r = export.run("run", str(src), str(out2), {"profile": "unreal-2d"})
+    outline = json.loads((out2 / "unreal-2d" / "bush.collision.json").read_text())["polygon"]
+    assert "bush.collision.json" in r["outputs"] and all(y <= 0 for _, y in outline)
+    out3 = tmp_path / "out3"
+    out3.mkdir()
+    export.run("run", str(src), str(out3), {"profile": "godot-2d", "collision": False})
+    assert "StaticBody2D" not in (out3 / "godot-2d" / "bush.tscn").read_text()
+    hero, _, _ = _sheet_version(tmp_path / "b")  # four frames: an animation has none unless asked
+    out4 = tmp_path / "out4"
+    out4.mkdir()
+    export.run("run", str(hero), str(out4), {"profile": "godot-2d"})
+    assert "StaticBody2D" not in (out4 / "godot-2d" / "hero.tscn").read_text()
+    out5 = tmp_path / "out5"
+    out5.mkdir()
+    export.run("run", str(hero), str(out5), {"profile": "godot-2d", "collision": True})
+    assert "CollisionPolygon2D" in (out5 / "godot-2d" / "hero.tscn").read_text()

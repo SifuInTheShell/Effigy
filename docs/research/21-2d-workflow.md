@@ -1,6 +1,7 @@
 # 21. The 2D studio as a workflow of its own: gaps, tooling, roadmap
 
-Status: proposal, 2026-12-03, nothing built. The owner, 2026-12-03: "in the 2d area we can plug in more toolings
+Status: proposal, 2026-12-03. Built: 2D-2's collision (branch `2d-collision`, not run yet: IMPLEMENTATION "The 2D
+track"). The owner, 2026-12-03: "in the 2d area we can plug in more toolings
 and almost make it a full separate workflow, as it is with 3d right now". Builds on research 15 (the 2D track,
 built as M50–M57 and M61) and research 20 (skeletal animation, Spine and Godot `Skeleton2D`, a proposal on the same
 branch). The milestones are named **2D-1 … 2D-8** here and get their M numbers when each one starts (M72 is the

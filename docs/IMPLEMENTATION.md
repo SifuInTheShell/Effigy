@@ -247,7 +247,7 @@ Fixed output names per step (the next step reads these names; don't invent other
 | `depth` | `depth.npz` `{disparity: float16 0–1, valid: bool}`, `preview.png` (the disparity in grey), `image.png` (the picture, carried) | M55 (`.venv-moge`, GPU, 8.9 GB): MoGe-3 ViT-g on a version's picture (`key`, default `image`); `resolution_level` 0–9 (9); disparity = 1 / depth scaled to 0–1, 0 where MoGe gives none (the sky) |
 | `layers` | `layer_<k>.png` (0 the farthest; RGBA, layer k = its band and everything nearer, drawn in; the farthest opaque), `layers.json` `[{"file", "scroll_scale", "share"}]`, `bands.png`, `preview.png` | M55 (GPU, Z-Image's inpaint): in: a `depth` version; `count` 2–5, `subject` (BiRefNet's subject as the nearest layer), `prompt` (default the brief's `prompt_full`), `seed`, `steps`, `strength` 0.3–1 (0.8: how far Z-Image redraws an OpenCV fill of each layer's own colours); bands by k-means on the disparity, the sky farthest, specks under 0.2 % joined to their surroundings; `scroll_scale` = the band's median disparity over the nearest's, ≥ 0.05 |
 | `validate` (a 2D version) | `checklist.json` | M53: for a version with `sheet.json` / `tile.png` / `layers.json`: uniform cells, binary alpha, palette size, stray islands < 2 px, sheet ≤ 4096 and a power of two (warn), every tag ≥ 1 frame, `seamless` for a tile (its `seam_ratio` ≤ 1.1; a raw tile without a sheet gets only this item), `layers` (≥ 2) and `far_layer_whole` (the farthest layer's see-through share, 0 passes) for layers |
-| `export` (a 2D version) | `godot-2d/`: `sheet.png`, `sheet.json`, `<asset>.tres` (`SpriteFrames`: one animation per tag, its speed the commonest frame's fps, longer frames as relative `duration`, `loop` off for a tag with `repeat` "1"), `<asset>.tscn` (an `AnimatedSprite2D` standing on its origin, Nearest), `README.txt` (the pixel-perfect settings); `unreal-2d/`: `<asset>.png`, `<asset>.paper2dsprites` (TexturePacker json-hash: a sprite per frame named `<animation>_<NN>`, the pivot at the feet), `README.txt`. A tile (M54): `<asset>.png` + `<asset>.tres` (a `TileSet`). Layers (M55): `layer_<k>.png` + `parallax.tscn` (a `Parallax2D` per layer, `scroll_scale` (s, 1), a `Sprite2D` from its top left); `unreal-2d/` the pictures and the speeds in the README. Later: an `aseprite/` profile for Unity (the Apache-2.0 `aseprite` package; not added yet) | M53: profiles for 2D versions; `CREDITS.txt` and `LICENSES.json` as every export |
+| `export` (a 2D version) | `godot-2d/`: `sheet.png`, `sheet.json`, `<asset>.tres` (`SpriteFrames`: one animation per tag, its speed the commonest frame's fps, longer frames as relative `duration`, `loop` off for a tag with `repeat` "1"), `<asset>.tscn` (an `AnimatedSprite2D` standing on its origin, Nearest; with `collision`, research 21's 2D-2, on by default for one frame and off for an animation: a `StaticBody2D` root holding that sprite and a `CollisionPolygon2D` of the frames' outline), `README.txt` (the pixel-perfect settings); `unreal-2d/`: `<asset>.png`, `<asset>.paper2dsprites` (TexturePacker json-hash: a sprite per frame named `<animation>_<NN>`, the pivot at the feet), with `collision` `<asset>.collision.json` (`{"polygon": [[x, y], …]}`, pixels from the pivot, y down), `README.txt`. A tile (M54): `<asset>.png` + `<asset>.tres` (a `TileSet`). Layers (M55): `layer_<k>.png` + `parallax.tscn` (a `Parallax2D` per layer, `scroll_scale` (s, 1), a `Sprite2D` from its top left); `unreal-2d/` the pictures and the speeds in the README. Later: an `aseprite/` profile for Unity (the Apache-2.0 `aseprite` package; not added yet) | M53: profiles for 2D versions; `CREDITS.txt` and `LICENSES.json` as every export |
 | `hunyuan` (EXPERIMENTAL) | `hi.glb`, `preview.png`, optional `textured.glb` (Paint) | **no `ovoxel.npz`**; `meta.restricted = true` |
 | Blender pull | `scene.blend`, `edited.glb` | `provenance: blender_pull` |
 | Claude run | `scene.blend`, `edited.glb`, `transcript.jsonl` | `provenance: claude_run` |
@@ -3166,6 +3166,21 @@ As built (`bollard-fixes`), from the owner's MCP agent's BY04 street bollard:
 ---
 
 ### The 2D track (M50–M58; research 15 §8)
+
+Research 21 (2026-12-03) plans the 2D side as a workflow of its own (2D-1 … 2D-8, with research 20's SP0–SP5).
+
+- **2D-2 Collision** (2026-12-03, `2d-collision`, a contract change with its code): `_engine2d.collision_polygon`
+  traces the outline of every frame's opaque pixels (alpha over half; OpenCV contours through the boundary
+  pixels' middles, Douglas-Peucker to 1 px, the largest island); `export` param `collision` (the 3D one) decides,
+  by default on for one frame (a prop) and off for an animation, as a rigged model ships no hull. `godot-2d`:
+  `godot_scene` with a polygon makes the root a `StaticBody2D` holding the sprite (`Sprite`) and a
+  `CollisionPolygon2D` (`Collision`) in the sprite's own frame; `unreal-2d`: `<asset>.collision.json`. The pivot
+  was there already (the feet on the origin; Paper2D's bottom centre). Skipped (ponytail): per-frame hitboxes →
+  when a game needs them; trim → with 2D-3's atlas, where it saves space; holes and several islands → one outline
+  until a sprite needs more. Tests `tests/test_export_2d.py` (a disc's outline within a pixel of its radius, an L
+  keeps its notch, nothing traced from an empty frame, the export's defaults both ways) — not run: written on a
+  machine without uv (the owner's word, 2026-12-03). Godot's import of the scene: `docs/bench/engine-import.md`'s
+  recipe, needs Godot, not run.
 
 Pictures, pixel art, sprite sheets from the 3D characters, parallax layers, tiles, an in-app pixel editor and
 2D exports for Godot; everything local, no video models, no external editor (owner, 2026-10-12). The §3.2 rows

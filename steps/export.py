@@ -11,6 +11,10 @@ A 2D version (a sprite sheet: pixelize, sprites; research 15 §5.8, M53) takes t
 - unreal-2d: <name>.png + <name>.paper2dsprites (Paper2D's sprite sheet: one sprite per frame named
   <animation>_<NN>, the pivot at the feet), README.txt; a tile: <name>.png + README.txt (its Tile Set is made in
   the editor).
+- 2D collision (research 21's 2D-2; on by default for one frame, a prop, off for an animation unless
+  "collision": true): the outline of every frame's opaque pixels, simplified to a pixel. godot-2d: the scene's root
+  is a StaticBody2D holding the sprite and a CollisionPolygon2D; unreal-2d: <name>.collision.json (pixels from
+  the pivot, y down).
 
 Engines pick LODs and collision up by name (import checklist: docs/bench/m13.md):
 - unity, unreal: one FBX with an LOD group `<name>` of `<name>_LOD0..3` (≈ 100/50/25/10 % triangles).
@@ -289,9 +293,12 @@ def write_3mf(path: Path, objects: list[tuple[str, np.ndarray, np.ndarray]]) -> 
         )
 
 
-def sheet_profile(src: Path, outs: dict, out: Path, name: str, profile: str) -> list[str]:
+def sheet_profile(
+    src: Path, outs: dict, out: Path, name: str, profile: str, collision: bool | None = None
+) -> list[str]:
     """A sprite sheet for a 2D engine (M53): the files of `godot-2d` or `unreal-2d`. A seamless tile (M54): the
-    tile, and for Godot a TileSet holding it."""
+    tile, and for Godot a TileSet holding it. `collision` (research 21's 2D-2; None: on for one frame, a prop, off
+    for an animation, as a rigged model's hull): the outline traced from the frames goes into the export."""
     if "layers" in outs:  # M55: parallax layers, far to near
         layers = json.loads((src / outs["layers"]).read_text(encoding="utf-8"))
         files = []
@@ -332,6 +339,8 @@ def sheet_profile(src: Path, outs: dict, out: Path, name: str, profile: str) -> 
         return [*files, "README.txt"]
     sheet = Image.open(src / outs["sheet"]).convert("RGBA")
     data = json.loads((src / outs["data"]).read_text(encoding="utf-8"))
+    on = len(data["frames"]) == 1 if collision is None else collision
+    polygon = _engine2d.collision_polygon(sheet, data) if on else []
     if profile == "godot-2d":
         data["meta"] = data["meta"] | {"image": "sheet.png"}
         sheet.save(out / "sheet.png")
@@ -339,9 +348,12 @@ def sheet_profile(src: Path, outs: dict, out: Path, name: str, profile: str) -> 
         (out / f"{name}.tres").write_text(
             _engine2d.godot_sprite_frames(data, "sheet.png"), encoding="utf-8"
         )
-        scene = _engine2d.godot_scene(name, f"{name}.tres", data, _engine2d.feet_row(sheet, data))
+        feet = _engine2d.feet_row(sheet, data)
+        scene = _engine2d.godot_scene(name, f"{name}.tres", data, feet, polygon)
         (out / f"{name}.tscn").write_text(scene, encoding="utf-8")
         readme = _engine2d.readme(_engine2d.GODOT_README, name, data)
+        if polygon:
+            readme += _engine2d.GODOT_COLLISION.format(name=name, n=len(polygon))
         files = ["sheet.png", "sheet.json", f"{name}.tres", f"{name}.tscn"]
     else:
         sheet.save(out / f"{name}.png")
@@ -350,6 +362,13 @@ def sheet_profile(src: Path, outs: dict, out: Path, name: str, profile: str) -> 
         )
         readme = _engine2d.readme(_engine2d.UNREAL_README, name, data)
         files = [f"{name}.png", f"{name}.paper2dsprites"]
+        if polygon:
+            r = data["frames"][0]["frame"]
+            outline = [[x - r["w"] / 2, y - r["h"]] for x, y in polygon]
+            json_text = json.dumps({"polygon": outline})
+            (out / f"{name}.collision.json").write_text(json_text, encoding="utf-8")
+            readme += _engine2d.UNREAL_COLLISION.format(name=name, n=len(polygon))
+            files.append(f"{name}.collision.json")
     (out / "README.txt").write_text(readme, encoding="utf-8")
     return [*files, "README.txt"]
 
@@ -384,7 +403,7 @@ def run(op, in_dir, out_dir, params):
         progress(0.1, f"export {profile}")
         name, out, note = meta["asset_id"], Path(out_dir) / profile, ""
         out.mkdir(parents=True, exist_ok=True)
-        files = sheet_profile(Path(in_dir), outs, out, name, profile)
+        files = sheet_profile(Path(in_dir), outs, out, name, profile, params.get("collision"))
     else:
         mesh = next((f for f in outs.values() if f.endswith(".glb")), None)
         if not mesh:
