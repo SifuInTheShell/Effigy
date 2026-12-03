@@ -157,3 +157,56 @@ def test_lazy_flow_models_stream_weights_onto_the_gpu_and_drop_them(tmp_path):
     torch.testing.assert_close(m.rope_phases.cpu(), torch.arange(4.0))  # not in the checkpoint
     m.cpu()
     assert m.lin.weight.is_meta and m.rope_phases.is_meta
+
+
+def test_low_vram_decoder_matches_upstream(monkeypatch):
+    """19: tiny decoders built like the checkpoints (ConvNeXt blocks, channel-to-space upsampling): the shape
+    decoder (predicts its subdivision) and the texture decoder (given it) decode the same with the low-VRAM
+    blocks as upstream, a block of 1 row to all rows at a time. The convs are a pointwise stand-in: FlexGEMM needs
+    a GPU, and 19 never touches the convs."""
+    from engine.trellis2 import patches
+    from trellis2.models.sc_vaes import sparse_unet_vae as vae
+    from trellis2.modules import sparse as sp
+    from trellis2.modules.sparse.conv import config
+
+    class PointConv(torch.nn.Linear):
+        def __init__(self, ci, co, kernel_size, *_, **__):
+            super().__init__(ci, co)
+
+        def forward(self, x):
+            return x.replace(super().forward(x.feats))
+
+    monkeypatch.setattr(sp, "SparseConv3d", PointConv)
+    torch.manual_seed(3)
+    shape = dict(model_channels=[32, 16, 8], latent_channels=4, num_blocks=[1, 2, 1])
+    shape |= dict(block_type=["SparseConvNeXtBlock3d"] * 3, up_block_type=["SparseResBlockC2S3d"] * 2)
+    shape |= dict(block_args=[{}] * 3)
+    decoders = [vae.SparseUnetVaeDecoder(7, **shape).eval()]
+    decoders.append(vae.SparseUnetVaeDecoder(6, pred_subdiv=False, **shape).eval())
+    for d in decoders:
+        for p in d.parameters():  # zero_module zeroes conv2 and the MLP's output: make them count
+            torch.nn.init.normal_(p, std=0.3)
+    xyz = torch.unique(torch.randint(0, 8, (120, 3)), dim=0)
+    coords = torch.cat([torch.zeros(len(xyz), 1, dtype=torch.int32), xyz.int()], 1)
+    x = sp.SparseTensor(torch.randn(len(xyz), 4), coords)
+
+    def decode():
+        h, subs = decoders[0](x, return_subs=True)
+        return h, decoders[1](x, guide_subs=subs)
+
+    with torch.no_grad():
+        want = decode()
+        algo = config.FLEX_GEMM_ALGO
+        patches.set_low_vram(True, "trellis2", gemm=False)  # the decoder's part only: no FlexGEMM here
+        try:
+            assert config.FLEX_GEMM_ALGO == algo
+            for chunk in (1, 4096, 2**30):  # one row, a few rows, all rows at a time
+                monkeypatch.setattr(patches, "DECODE_CHUNK", chunk)
+                for got, ref in zip(decode(), want):
+                    assert torch.equal(got.coords, ref.coords)
+                    torch.testing.assert_close(got.feats, ref.feats)
+        finally:
+            patches.set_low_vram(False, "trellis2")
+    assert config.FLEX_GEMM_ALGO == algo and not patches.LOW_VRAM
+    with torch.no_grad():  # and off again: upstream's own
+        torch.testing.assert_close(decode()[0].feats, want[0].feats, rtol=0, atol=0)

@@ -31,6 +31,7 @@ def prepare(cache_dir: str | os.PathLike | None = None):
     skip_random_init(trellis2.models)
     lazy_flow_models(trellis2.models)
     explicit_gemm_on_rocm("trellis2")
+    chunked_decoder("trellis2")
     return trellis2
 
 
@@ -232,7 +233,7 @@ def _flex_gemm_cache(cache_dir) -> None:
     )
 
 
-# --- 17. AMD/ROCm: FlexGEMM's explicit GEMM ---------------------------------------------------
+# --- 18. FlexGEMM's explicit GEMM: always on AMD, on NVIDIA in a low-VRAM run (19) -------------
 
 
 def explicit_gemm_on_rocm(package: str) -> None:
@@ -293,111 +294,153 @@ def chunk_explicit_gemm() -> None:
     F._sparse_submanifold_conv_forward = staticmethod(forward)
 
 
-# --- 13. no random init before load_state_dict ----------------------------------------------------
+# --- 19. low-VRAM runs: the decoders' wide row-wise layers a block of rows at a time ------------------
+
+# Research 19 (8 GB cards): on when this run's budget is below the pipeline's measured peak (steps/trellis2.py),
+# off on cards that fit it (the blocks cost time). Per run: a resident worker's budget changes per request.
+LOW_VRAM = False
+DECODE_CHUNK = 128 * 2**20  # bytes: a block of rows' widest temporary (the ConvNeXt MLP's 4x hidden layer)
+PARK = 256 * 2**20  # bytes: a skip branch larger than this waits on the CPU while the block's convs run
 
 
-@contextlib.contextmanager
-def no_random_init():
-    """torch.nn.init's in-place initialisers become no-ops (Linear/Conv/LayerNorm reset through them)."""
+def set_low_vram(on: bool, package: str, gemm: bool = True) -> None:
+    """This run's mode for `package` (trellis2 or pixal3d): the decoder blocks below, and with `gemm` the sparse
+    convs on the chunked explicit GEMM (18) instead of FlexGEMM's split-K implicit GEMM. AMD keeps 18 either way.
+    The conv config is the loaded engine's: with no engine loaded (a faked pipeline) there is none to switch."""
+    global LOW_VRAM
     import torch
 
-    names = [n for n in dir(torch.nn.init) if n.endswith("_") and not n.startswith("_")]
-    saved = {n: getattr(torch.nn.init, n) for n in names}
-    for n in names:
-        setattr(torch.nn.init, n, lambda tensor, *_, **__: tensor)
-    try:
-        yield
-    finally:
-        for n, f in saved.items():
-            setattr(torch.nn.init, n, f)
-
-
-def skip_random_init(models_module) -> None:
-    """Upstream builds each model in fp32 with random init, then loads every weight over it (strict=False;
-    only the computed `rope_phases` buffer is absent from the checkpoints): ~11 s per 1.3B model wasted."""
-    if getattr(models_module.from_pretrained, "effigy_patched", False):
+    LOW_VRAM = on
+    config = sys.modules.get(f"{package}.modules.sparse.conv.config")
+    if torch.version.hip or config is None:
         return
-    load = models_module.from_pretrained
-
-    def from_pretrained(path, **kwargs):
-        with no_random_init():
-            return load(path, **kwargs)
-
-    from_pretrained.effigy_patched = True
-    models_module.from_pretrained = from_pretrained
+    config.EFFIGY_UPSTREAM = getattr(config, "EFFIGY_UPSTREAM", config.FLEX_GEMM_ALGO)
+    config.FLEX_GEMM_ALGO = "explicit_gemm" if on and gemm else config.EFFIGY_UPSTREAM
+    if on and gemm:
+        chunk_explicit_gemm()
 
 
-# --- 17. flow models off the host: built on the GPU at their stage, dropped after ----------------
+def _rows(width: int, size: int) -> int:
+    return max(1, DECODE_CHUNK // (width * size))
 
 
-def lazy_flow_models(models_module) -> None:
-    """The 1.3B flow models (4-5 per pipeline, 2.7 GB each in bf16; Pixal3D ships them in fp32) are not kept
-    in host RAM. Each is built on the GPU once to keep the buffers its checkpoint lacks (`rope_phases`), then
-    left on the meta device. The pipelines' low-VRAM `.to(cuda)` streams its weights from the safetensors file
-    onto the GPU one tensor at a time; `.cpu()` drops them. Plain reads, not safetensors' mapping: on Windows
-    the mapping charges the whole file (5.5 GB for Pixal3D's) to commit while it is open."""
-    if getattr(models_module.from_pretrained, "effigy_lazy", False):
-        return
-    import json
-    import struct
-
+def _active(block) -> bool:
     import torch
 
-    load = models_module.from_pretrained
+    return LOW_VRAM and not block.training and not torch.is_grad_enabled()
 
-    def from_pretrained(path, **kwargs):
-        cfg = json.loads(Path(f"{path}.json").read_text())
-        if not cfg["name"].endswith("FlowModel") or not Path(f"{path}.safetensors").is_file():
-            return load(path, **kwargs)
-        with torch.device("cuda"), no_random_init():
-            model = getattr(models_module, cfg["name"])(**cfg["args"], **kwargs)
-        file = Path(f"{path}.safetensors")
-        with file.open("rb") as f:
-            n = struct.unpack("<Q", f.read(8))[0]
-            header = json.loads(f.read(n))
-        header.pop("__metadata__", None)
-        keys = set(header)
-        # to_empty() leaves a weight the file lacks as whatever the GPU held: refuse, never generate from it
-        if missing := [k for k, _ in model.named_parameters() if k not in keys]:
-            raise RuntimeError(f"{file.name} lacks {len(missing)} weights, e.g. {missing[:3]}")
-        extra = {k: b.cpu() for k, b in model.named_buffers() if k not in keys}
-        model.to("meta")
-        torch.cuda.empty_cache()
-        to = model.to
 
-        def lazy_to(*args, **kw):
-            device = torch._C._nn._parse_to(*args, **kw)[0]
-            if device is None or device.type != "cuda":
-                return (
-                    to("meta") if device is not None and device.type == "cpu" else to(*args, **kw)
-                )
-            if next(model.parameters()).is_meta:
-                model.to_empty(device=device)
-                state = dict(model.named_parameters()) | dict(model.named_buffers())
-                with torch.no_grad(), file.open("rb") as f:
-                    for k in keys & state.keys():
-                        a, b = header[k]["data_offsets"]
-                        f.seek(8 + n + a)
-                        t = torch.frombuffer(
-                            bytearray(f.read(b - a)), dtype=DTYPES[header[k]["dtype"]]
-                        )
-                        state[k].copy_(t.view(header[k]["shape"]))
-                    for k, b in extra.items():
-                        state[k].copy_(b)
-            return to(*args, **kw)
+def convnext_forward(self, upstream, x):
+    """SparseConvNeXtBlock3d._forward: the LayerNorm and the 4x-wide MLP a block of rows at a time, written back
+    into the conv's output, the input added in place (upstream holds an fp32 copy, the hidden layer at full width
+    and a new sum). A large input waits on the CPU meanwhile: the decoders drop a block's input (`h = block(h)`),
+    so its GPU copy is freed here. The same operations, row by row."""
+    if not _active(self):
+        return upstream(self, x)
+    h = self.conv(x)
+    f, skip = h.feats, x.feats
+    if skip.is_cuda and skip.nbytes > PARK:
+        skip = skip.cpu()
+        x.feats = skip.new_empty(0)
+    rows = _rows(4 * f.shape[1], f.element_size())
+    for s in range(0, f.shape[0], rows):
+        f[s : s + rows] = self.mlp(self.norm(f[s : s + rows]))
+        f[s : s + rows] += skip[s : s + rows].to(f.device)
+    return h
 
-        model.to, model.cpu = lazy_to, lambda: lazy_to("cpu")
-        return model
 
-    DTYPES = {
-        "F32": torch.float32,
-        "BF16": torch.bfloat16,
-        "F16": torch.float16,
-        "C64": torch.complex64,
-        "I64": torch.int64,
-        "I32": torch.int32,
-        "BOOL": torch.bool,
-    }
-    from_pretrained.effigy_lazy = True
-    from_pretrained.effigy_patched = getattr(load, "effigy_patched", False)
-    models_module.from_pretrained = from_pretrained
+def c2s_forward(self, upstream, x, subdiv=None):
+    """SparseResBlockC2S3d._forward: both LayerNorm + SiLU a block of rows at a time (no fp32 copy, no second
+    buffer), the skip branch made before the second conv and parked on the CPU when large, then added into that
+    conv's output a block at a time; the block's input is freed once upsampled (as in `convnext_forward`). The
+    same operations, row by row. The sum keeps the conv side's spatial cache (upstream merges in the skip side's,
+    which holds nothing a later block reads: it is rebuilt on demand)."""
+    import torch
+    import torch.nn.functional as F
+
+    if not _active(self):
+        return upstream(self, x, subdiv)
+    if self.pred_subdiv:
+        subdiv = self.to_subdiv(x)
+    f = x.feats
+    a = torch.empty_like(f)
+    rows = _rows(f.shape[1], 4)
+    for s in range(0, f.shape[0], rows):
+        a[s : s + rows] = F.silu(self.norm1(f[s : s + rows]))
+    h = self.conv1(x.replace(a))
+    del a
+    binarized = subdiv.replace(subdiv.feats > 0) if subdiv is not None else None
+    h = self.updown(h, binarized)
+    up = self.updown(x, binarized)
+    if f.is_cuda and f.nbytes > PARK:
+        x.feats = f.new_empty(0)
+    del f
+    skip = self.skip_connection(up).feats
+    del up
+    if skip.is_cuda and skip.nbytes > PARK:
+        skip = skip.cpu()
+    g = h.feats
+    rows = _rows(g.shape[1], 4)
+    for s in range(0, g.shape[0], rows):
+        g[s : s + rows] = F.silu(self.norm2(g[s : s + rows]))
+    h = self.conv2(h)
+    o = h.feats
+    for s in range(0, o.shape[0], rows):
+        o[s : s + rows] += skip[s : s + rows].to(o.device)
+    return (h, subdiv) if self.pred_subdiv else h
+
+
+def decoder_forward(self, upstream, x, guide_subs=None, return_subs=False):
+    """SparseUnetVaeDecoder.forward, upstream's own for inference, with its end a block of rows at a time: the
+    cast to the input's dtype (fp32), the parameter-free LayerNorm and the output layer write only the output.
+    Upstream holds the fp32 copy and its normalised copy at full size, 2 x 2.7 GB at 10.7 M voxels x 64
+    channels (the fork's count), beside the fp16 features."""
+    import torch.nn.functional as F
+
+    if not _active(self):
+        return upstream(self, x, guide_subs, return_subs)
+    assert guide_subs is None or not self.pred_subdiv, "guide_subs needs pred_subdiv=False"
+    assert not return_subs or self.pred_subdiv, "return_subs needs pred_subdiv=True"
+    h = self.from_latent(x).type(self.dtype)
+    subs = []
+    for i, res in enumerate(self.blocks):
+        for j, block in enumerate(res):
+            if i < len(self.blocks) - 1 and j == len(res) - 1:
+                if self.pred_subdiv:
+                    h, sub = block(h)
+                    subs.append(sub)
+                else:
+                    h = block(h, subdiv=guide_subs[i] if guide_subs is not None else None)
+            else:
+                h = block(h)
+    f, w = h.feats, self.output_layer
+    out = f.new_empty(f.shape[0], w.out_features, dtype=x.dtype)
+    rows = _rows(f.shape[1], out.element_size())
+    for s in range(0, f.shape[0], rows):
+        c = f[s : s + rows].type(x.dtype)
+        out[s : s + rows] = F.linear(F.layer_norm(c, c.shape[-1:]), w.weight, w.bias)
+    h = h.replace(out)
+    return (h, subs) if return_subs else h
+
+
+def chunked_decoder(package: str) -> None:
+    """Install 19's three on `package`'s sparse U-Net VAE (TRELLIS.2's and Pixal3D's copies are byte-identical),
+    each keeping its class's own upstream method; inert until `set_low_vram(True, ...)`. Both engines' decoders
+    (shape and texture) are ConvNeXt blocks with channel-to-space upsampling (the checkpoints' configs)."""
+    import importlib
+
+    vae = importlib.import_module(f"{package}.models.sc_vaes.sparse_unet_vae")
+    for cls, name, patch in (
+        (vae.SparseConvNeXtBlock3d, "_forward", convnext_forward),
+        (vae.SparseResBlockC2S3d, "_forward", c2s_forward),
+        (vae.SparseUnetVaeDecoder, "forward", decoder_forward),
+    ):
+        upstream = getattr(cls, name)
+        if getattr(upstream, "effigy_low_vram", False):
+            continue
+
+        def patched(self, *args, _patch=patch, _upstream=upstream, **kwargs):
+            return _patch(self, _upstream, *args, **kwargs)
+
+        patched.effigy_low_vram = True
+        setattr(cls, name, patched)

@@ -9,7 +9,10 @@ surface), on grey it was whole (2.3 m²); Faithful (it projects its voxels into 
 both. `auto`: grey for Fast on a dark subject (over 15 % near-black), black otherwise, as before.
 op "texture" on any version with a UV-mapped .glb → the same mesh and UVs with a new PBR set. params: {image:
 a prep version of this asset (default: the one up the chain), resolution: 1024|512, steps, seed, texture_size}.
-One-shot or resident (`--serve`): the loaded pipeline stays in PIPES between requests. The GPU-only pieces are
+A run whose VRAM budget is below the pipeline's measured peak (an 8-12 GB card) takes the low-VRAM paths
+(research 19: engine/trellis2/patches.py 18 and 19, slower); EFFIGY_LOW_VRAM=1|0|decoder forces them on, off, or
+only the decoder's (for measuring). One-shot or resident (`--serve`): the loaded pipeline stays in PIPES between
+requests. The GPU-only pieces are
 the `_load*` functions and `_simplify_unwrap`; everything else also runs on the CPU (tests).
 """
 
@@ -30,6 +33,7 @@ from steps._common import (
     PIXAL3D_TO_GLTF,
     TRELLIS_TO_GLTF,
     StepError,
+    budget_gb,
     main,
     progress,
     save_ovoxel,
@@ -171,6 +175,25 @@ def _load_texturing():
 
 
 TEX_512 = "tex_slat_flow_model_512"
+# Research 19: the unpatched peaks (GB) a run's budget is held against, server/presets.VRAM_GB["trellis2"] and
+# HD_GB (1536_cascade); the texture op runs Fast's models
+PEAK_GB = {"fast": 9.0, "faithful": 13.3}
+PEAK_HD_GB = {"fast": 15.1, "faithful": 19.4}
+
+
+def low_vram(weights: str, pipeline_type: str = "1024_cascade") -> str:
+    """This run's mode, set on the engine (patches.set_low_vram) and recorded in the metrics: "on" (the decoder
+    a block of rows at a time and the convs on the chunked explicit GEMM), "decoder" (only the former) or "off".
+    On when the budget is below the peak; no budget (a run without the backend): off."""
+    from engine.trellis2.patches import set_low_vram
+
+    mode = os.environ.get("EFFIGY_LOW_VRAM", "")
+    mode = {"1": "on", "0": "off", "decoder": "decoder"}.get(mode)
+    if mode is None:
+        peak = (PEAK_HD_GB if pipeline_type == "1536_cascade" else PEAK_GB)[weights]
+        mode = "on" if budget_gb() is not None and budget_gb() < peak else "off"
+    set_low_vram(mode != "off", "pixal3d" if weights == "faithful" else "trellis2", gemm=mode == "on")
+    return mode
 
 
 def pipeline(weights: str):
@@ -321,6 +344,7 @@ def _run(op, in_dir, out_dir, params):
         pipe.models[TEX_512] = models.from_pretrained(
             str(_local("TRELLIS.2-4B", "fast") / "ckpts/slat_flow_imgshape2tex_dit_1_3B_512_bf16")
         ).eval()
+    mode = low_vram(p["weights"], p["pipeline_type"])
     if torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
     t1 = time.time()
@@ -405,12 +429,15 @@ def _run(op, in_dir, out_dir, params):
         print(f"preview skipped: {e}")
     shutil.rmtree(out / "_preview", ignore_errors=True)
 
-    peak = torch.cuda.max_memory_allocated() / 2**30 if torch.cuda.is_available() else 0.0
+    cuda = torch.cuda.is_available()
+    peak = torch.cuda.max_memory_allocated() / 2**30 if cuda else 0.0
     metrics = {
         "seconds": round(time.time() - t0, 1),
         "seconds_load": round(t1 - t0, 1),
         "seconds_sample": round(t2 - t1, 1),
         "peak_vram_gb": round(peak, 2),
+        "peak_reserved_gb": round(torch.cuda.max_memory_reserved() / 2**30, 2) if cuda else 0.0,
+        "low_vram": mode,
         "faces_hi": len(hf),
         "faces": len(lf),
         "voxels": len(mesh.coords),
@@ -540,6 +567,7 @@ def texture(in_dir, out_dir, params):
     res = int(p["resolution"])
     progress(0.05, "loading the TRELLIS.2 texturing models")
     pipe = pipeline("texture")
+    mode = low_vram("fast")
     if torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
     progress(0.15, f"sampling textures at {res}, {p['steps']} steps, seed {p['seed']}")
@@ -579,6 +607,7 @@ def texture(in_dir, out_dir, params):
     metrics = {
         "seconds": round(time.time() - t0, 1),
         "peak_vram_gb": round(peak, 2),
+        "low_vram": mode,
         "resolution": res,
         "texture_size": int(p["texture_size"]),
         "coverage": round(float(m.mean()), 3),
