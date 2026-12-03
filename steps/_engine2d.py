@@ -401,6 +401,27 @@ Each clip is baked at 30 frames a second from Effigy's own sampler, so it moves 
 do. Godot has no screen blend: a screen slot draws additive.
 """
 
+# research 20 SP4: what a rig's README adds when its clips carry events (sound cues), or a clip made to play beside
+# another (rays, pulse)
+SPINE_EVENTS = """
+Events (sound cues): {events}. Each is a Spine event in the skeleton and on its clip's event timeline: listen with
+your runtime's AnimationState listener (event(...)) and play the sound named after it.
+"""
+
+GODOT_EVENTS = """
+Events (sound cues): {events}. The root's script declares a signal rig_event(name); each clip's method track
+emits it at the cue's time: connect {name}'s rig_event to your sound player and play the sound named after it.
+"""
+
+SPINE_BESIDE = """
+To play {beside} beside another clip, set it on track 1 while win or idle plays on track 0.
+"""
+
+GODOT_BESIDE = """
+To play {beside} beside another clip: an AnimationPlayer plays one clip at a time, so add a second AnimationPlayer
+for it, or make the effect on its own (New asset, A win effect) and place its scene behind the symbol.
+"""
+
 # research 21's 2D-2: what a README adds when the export traced a collision outline
 GODOT_COLLISION = """
 {name}.tscn's root is a StaticBody2D holding the sprite and a CollisionPolygon2D traced from it ({n} points): it

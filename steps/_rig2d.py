@@ -16,7 +16,8 @@ The model (`"rig2d": 1`; y up, pixels, the origin at the asset's anchor):
   setup rotation), [x, y] (translate: added to the setup place; scale: multiplying the setup scale) or [r, g, b, a]
   (color: the slot's colour); `curve` (from this key to the next) "linear", "stepped" or [x1, y1, x2, y2], a cubic
   Bezier on the segment's time and value, both 0-1 (CSS's cubic-bezier). Before the first key the first value
-  holds, after the last the last (as in Spine).
+  holds, after the last the last (as in Spine). An animation's `events` (SP4): [{"time", "name"}] in time order
+  within its duration, a game's cue (a sound) at that moment.
 - `size` [w, h] (the art's box, for previews), `meta` (kind, template, source version, params).
 """
 
@@ -65,6 +66,11 @@ def validate(rig: dict) -> list[str]:
             errors.append(f"animation {name}: a duration over 0")
         tracks = [(f"bone {b}", t, keys) for b, tl in a.get("bones", {}).items() for t, keys in tl.items()]
         tracks += [(f"slot {s}", t, keys) for s, tl in a.get("slots", {}).items() for t, keys in tl.items()]
+        times = [e.get("time", -1) for e in a.get("events", [])]
+        if times != sorted(times) or not all(0 <= t <= a.get("duration", 0) for t in times):
+            errors.append(f"animation {name}: events in time order, within its duration")
+        if not all(isinstance(e.get("name"), str) and e["name"] for e in a.get("events", [])):
+            errors.append(f"animation {name}: every event named")
         for owner, timeline, keys in tracks:
             times = [k["time"] for k in keys]
             if not keys or times != sorted(times) or len(set(times)) != len(times):

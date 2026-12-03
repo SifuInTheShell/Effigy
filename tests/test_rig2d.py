@@ -233,7 +233,7 @@ def test_every_clip_holds_and_the_looping_ones_close(monkeypatch):
     """SP2: the whole clip library on one rig, each template."""
     _square_outline(monkeypatch)
     for template in _clips2d.TEMPLATES:
-        clips = [c for c in _clips2d.BUILDERS if not (template == "stack" and c == "shine")]  # a stack has no one outline
+        clips = [c for c in _clips2d.BUILDERS if not (template == "stack" and c in _clips2d.OWN_PARTS)]  # no parts of their own on a stack
         p = rig2d._params({"size": 0, "template": template, "clips": clips})
         rig = rig2d.build(Image.new("RGBA", (20, 40), (9, 9, 9, 255)), False, p, "x")[0]
         assert _rig2d.validate(rig) == [], template
@@ -271,7 +271,12 @@ def test_clips2d_changes_the_clips_on_the_same_art(tmp_path):
     only.mkdir()
     clips2d.run("run", str(made), str(only), {"clips": ["big_win"], "replace": True})
     assert list(json.loads((only / "rig2d.json").read_text())["animations"]) == ["big_win"]
-    for bad_in, params in ((src, {"clips": ["dim"]}), (made, {"clips": []}), (made, {"clips": ["x"]})):
+    stars = tmp_path / "045_clips2d"  # a burst added later takes the particle asked for
+    stars.mkdir()
+    out = clips2d.run("run", str(made), str(stars), {"clips": ["burst"], "particle": "star"})
+    assert json.loads((stars / "rig2d.json").read_text())["meta"]["particle"] == "star" and (stars / "parts" / "particle.png").is_file()
+    assert out["metrics"]["template"] == "pivot-bottom" and out["metrics"]["events"]["burst"] == [["coin", 0]]
+    for bad_in, params in ((src, {"clips": ["dim"]}), (made, {"clips": []}), (made, {"clips": ["x"]}), (made, {"clips": ["burst"], "particle": "gem"})):
         with pytest.raises(StepError):
             clips2d.run("run", str(bad_in), str(tmp_path / "050"), params)
 
@@ -372,3 +377,60 @@ def test_godot_scene_takes_several_pages():
     assert '[ext_resource type="Texture2D" path="cherry_1.png" id="2_page"]' in tscn
     glow = tscn.split('[sub_resource type="AtlasTexture" id="AtlasTexture_1"]')[1]
     assert glow.lstrip().startswith('atlas = ExtResource("2_page")')
+
+
+def test_rays_and_a_burst_add_their_parts_and_the_clips_their_cues():
+    part = Image.new("RGBA", (40, 40), (200, 30, 30, 255))
+    p = rig2d._params({"size": 0, "clips": ["win", "rays", "burst", "pulse", "pop"], "seed": 3, "particle": "star"})
+    rig, pictures = rig2d.build(part, False, p, "x")
+    assert _rig2d.validate(rig) == [] and {"parts/rays.png", "parts/particle.png"} <= set(pictures)
+    names = [s["name"] for s in rig["slots"]]
+    assert names[0] == "rays" and names[1] == "body" and names[-1] == "particle_9" and len(names) == 3 + _clips2d.PARTICLES
+    assert pictures["parts/rays.png"].size == (64, 64) and pictures["parts/particle.png"].size == (9, 9)
+    rays = rig["animations"]["rays"]
+    assert rays["loop"] and rays["bones"]["rays"]["rotate"][-1]["value"] == -360 / _clips2d.RAYS  # one ray's step
+    ends = [b["translate"][-1]["value"] for b in rig["animations"]["burst"]["bones"].values()]
+    assert all(b["translate"][0]["value"] == [0.0, 0.0] for b in rig["animations"]["burst"]["bones"].values())
+    assert min(x for x, _ in ends) < -20 < 20 < max(x for x, _ in ends) and min(y for _, y in ends) < -20  # out every way
+    again = rig2d.build(part, False, p, "x")[0]
+    assert again["animations"]["burst"] == rig["animations"]["burst"]  # seeded
+    assert rig2d.events(rig) == {"win": [["ding", 0.25]], "burst": [["coin", 0]], "pop": [["whoosh", 0]]}
+    # the rays show only while their clip plays, behind the body: the body's middle stays its own colour
+    clear = np.asarray(_rig2d.render(rig, pictures, None, 0, (120, 120), (60, 60)))
+    lit = np.asarray(_rig2d.render(rig, pictures, "rays", 0, (120, 120), (60, 60)))  # a ray points left at 0
+    assert clear[60, 36, 3] == 0 and lit[60, 36, 3] > 0 and tuple(lit[60, 60]) == (200, 30, 30, 255)
+    sk = _spine.skeleton(rig)
+    assert sk["events"] == {"coin": {}, "ding": {}, "whoosh": {}}
+    assert sk["animations"]["win"]["events"] == [{"time": 0.25, "name": "ding"}]
+    rects = {i: (0, 0, 0, pic.width, pic.height) for i, pic in pictures.items()}
+    tscn = _godot2d.scene(rig, "cherry", ["cherry.png"], rects)
+    assert '[sub_resource type="GDScript" id="GDScript_events"]' in tscn and "signal rig_event(name: StringName)" in tscn
+    assert '[node name="cherry" type="Node2D"]\nscript = SubResource("GDScript_events")' in tscn
+    win = tscn.split('id="Animation_win"]')[1].split("[sub_resource")[0]
+    assert 'type = "method"' in win and '"args": [&"rig_event", &"ding"]' in win and '"times": PackedFloat32Array(0.25)' in win
+    with pytest.raises(StepError):
+        rig2d.build(_word(), False, rig2d._params({"size": 0, "template": "stack", "clips": ["rays"]}), "x")
+
+
+def test_an_effect_needs_no_picture(tmp_path):
+    out = tmp_path / "010_rig2d"
+    out.mkdir()
+    r = rig2d.run("run", None, str(out), {"kind": "effect", "size": 128})
+    rig = json.loads((out / "rig2d.json").read_text())
+    assert _rig2d.validate(rig) == [] and rig["size"] == [128, 128] and list(rig["animations"]) == ["rays", "burst"]
+    assert set(r["outputs"]) == {"rig", "part_rays", "part_particle", "preview", "report"}
+    assert r["metrics"]["kind"] == "effect" and r["metrics"]["events"] == {"burst": [["coin", 0]]}
+    assert r["metrics"]["template"] == "single" and (out / "preview.webp").is_file()
+    meta = {"version": "010_rig2d", "asset_id": "fx", "step": "rig2d", "licenses": [], "outputs": r["outputs"]}
+    (out / "meta.json").write_text(json.dumps(meta))
+    for profile, cue, beside in (("spine", "AnimationState", "track 1"), ("godot-skeleton2d", "rig_event", "second AnimationPlayer")):
+        (tmp_path / profile).mkdir()
+        export.run("run", str(out), str(tmp_path / profile), {"profile": profile})
+        readme = next((tmp_path / profile).rglob("README.txt")).read_text()
+        assert "Events (sound cues): coin." in readme and cue in readme and "To play rays beside" in readme and beside in readme
+    for bad in ({"kind": "effect", "clips": ["win"]}, {"kind": "effect", "particle": "gem"}):
+        with pytest.raises(StepError):
+            rig2d.run("run", None, str(out), bad)
+    with pytest.raises(StepError) as e:
+        rig2d.run("run", None, str(out), {})
+    assert e.value.code == "missing_input"

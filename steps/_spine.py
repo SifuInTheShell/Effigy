@@ -4,7 +4,8 @@ of the documented formats (esotericsoftware.com/spine-json-format, the atlas's t
 added to the setup rotation, a translate key to the setup place, a scale key multiplies the setup scale (as in
 rig2d). A key's curve runs to the next key: "stepped", or per value channel a Bezier's two handles in absolute
 time and value (4.0 and later). Spine has no loop flag in its data: the game plays a clip looping or not. A
-clipping attachment (SP2's shine) is Spine's own: its polygon's vertices in the slot's bone frame, its end slot."""
+clipping attachment (SP2's shine) is Spine's own: its polygon's vertices in the slot's bone frame, its end slot.
+Events (SP4): each named once at the top, keyed in the animations' event timelines."""
 
 from pathlib import Path
 
@@ -110,7 +111,10 @@ def skeleton(rig: dict, images: str = "./images/") -> dict:
                 out.setdefault("bones", {}).setdefault(bone, {})[timeline] = _keys(keys, write)
         for slot, timelines in an.get("slots", {}).items():
             out.setdefault("slots", {})[slot] = {"rgba": _keys(timelines["color"], lambda v: {"color": _hex(v)})}
+        if an.get("events"):
+            out["events"] = [{"time": e["time"], "name": e["name"]} for e in an["events"]]
         animations[name] = out
+    events = sorted({e["name"] for an in rig.get("animations", {}).values() for e in an.get("events", [])})
     x, y, w, h = _bounds(rig)
     head = {"spine": VERSION, "x": round(x, 2), "y": round(y, 2), "width": round(w, 2), "height": round(h, 2)}
     return {
@@ -118,6 +122,7 @@ def skeleton(rig: dict, images: str = "./images/") -> dict:
         "bones": bones,
         "slots": slots,
         "skins": [{"name": "default", "attachments": skin}],
+        **({"events": {e: {} for e in events}} if events else {}),
         "animations": animations,
     }
 

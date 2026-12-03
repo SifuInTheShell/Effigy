@@ -3042,6 +3042,32 @@ test("New asset: a set drawn alike goes into one library folder, pixel art on on
   ]);
 });
 
+test("New asset: a win effect is a rig drawn from nothing, rays and a burst of stars (research 20 SP4)", async ({ page }) => {
+  const created: any[] = [];
+  const posted: [string, any][] = [];
+  await page.route("**/api/assets", (r) =>
+    r.request().method() === "POST" ? (created.push(r.request().postDataJSON()), r.fulfill({ json: { id: "mock_fx", name: "fx", created: "", kind: "2d" } })) : r.fallback(),
+  );
+  await page.route("**/api/assets/mock_fx/steps/*", (r) => {
+    posted.push([r.request().url().split("/").pop()!, r.request().postDataJSON()]);
+    return r.fulfill({ status: 202, json: { job_id: "job-fx" } });
+  });
+  await page.route("**/api/jobs/job-fx", (r) => r.fulfill({ json: { status: "done", version: "010_rig2d" } }));
+  await page.goto("/#/new");
+  await page.getByRole("button", { name: "A 2D picture or sprite" }).click();
+  await page.getByRole("button", { name: "A win effect" }).click();
+  await expect(page.getByLabel("Rays: light rays turn behind it, loops")).toBeChecked();
+  await page.getByLabel("What flies out").selectOption("star");
+  await page.getByLabel("Burst: coins or stars fly out of it").uncheck();
+  await expect(page.getByLabel("What flies out")).toHaveCount(0); // only for a burst
+  await page.getByLabel("Burst: coins or stars fly out of it").check();
+  await page.getByLabel("The symbol's size", { exact: false }).fill("200");
+  await page.getByRole("button", { name: "Make the effect" }).click();
+  await expect.poll(() => posted.length).toBe(1);
+  expect(created).toEqual([{ name: "win effect", kind: "2d" }]);
+  expect(posted[0]).toEqual(["rig2d", { parent: null, params: { kind: "effect", clips: ["rays", "burst"], particle: "star", size: 200, intensity: 0.5 } }]);
+});
+
 test("New asset: a 2D picture from a file is uploaded as it is, no cut-out (M50)", async ({ page }) => {
   const created: any[] = [];
   let steps = 0;

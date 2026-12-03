@@ -928,6 +928,15 @@ const CLIPS_2D: [string, string][] = [
   ["dim", "Dim: darkens, a losing symbol"],
   ["transform", "Transform: turns edge-on and back, a wild expanding"],
   ["shine", "Shine: a bright band sweeps across, inside its outline"],
+  ["pulse", "Pulse: glows brighter and back, loops"],
+  ["pop", "Pop: pops in, squashes and flashes (a word or a title)"],
+  ["rays", "Rays: light rays turn behind it, loops"],
+  ["burst", "Burst: coins or stars fly out of it"],
+];
+const OWN_PARTS = ["shine", "rays", "burst"]; // _clips2d.OWN_PARTS: they add parts, so not on a stack
+const PARTICLES: [string, string][] = [
+  ["coin", "Coins"],
+  ["star", "Stars"],
 ];
 const TEMPLATES_2D: [string, string][] = [
   ["single", "In the middle"],
@@ -940,14 +949,69 @@ const TEMPLATES_2D: [string, string][] = [
  * changed on the same art (SP2, steps/clips2d.py). */
 // research 20 SP3: a background rig's clips (steps/_clips2d.py's BACKGROUND)
 const CLIPS_BACKGROUND: [string, string][] = [["ambient", "Ambient: a slow camera sway, near layers more than far ones, loops"]];
+// research 20 SP4: an effect's clips (steps/_clips2d.py's EFFECT), drawn without a picture
+const CLIPS_EFFECT = CLIPS_2D.filter(([id]) => id === "rays" || id === "burst");
+
+/** Research 20 SP4: a win effect on its own (rig2d kind effect, no picture): light rays and a burst of coins or
+ * stars round a symbol of `size` px, to lay behind and over any symbol in the game. `onRun` gets rig2d's params. */
+export function EffectForm(props: { busy: boolean; onRun: (params: Record<string, unknown>) => void }) {
+  const [clips, setClips] = useState(["rays", "burst"]);
+  const [particle, setParticle] = useState("coin");
+  const [size, setSize] = useState(256);
+  const [intensity, setIntensity] = useState(0.5);
+  return (
+    <div className="stack">
+      <p className="muted">Drawn here, no picture needed: a separate rig to play behind and over a symbol. Finish exports it for Spine or Godot.</p>
+      <fieldset>
+        <legend>Clips</legend>
+        {CLIPS_EFFECT.map(([id, text]) => (
+          <label key={id} className="choice">
+            <input
+              type="checkbox"
+              checked={clips.includes(id)}
+              onChange={(e) => setClips((c) => CLIPS_EFFECT.map(([x]) => x).filter((x) => (x === id ? e.target.checked : c.includes(x))))}
+            />
+            <span>{text}</span>
+          </label>
+        ))}
+      </fieldset>
+      {clips.includes("burst") && (
+        <label>
+          What flies out
+          <select value={particle} onChange={(e) => setParticle(e.target.value)}>
+            {PARTICLES.map(([id, text]) => (
+              <option key={id} value={id}>
+                {text}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <label>
+        Strength {intensity.toFixed(1)}
+        <input type="range" min={0.1} max={1} step={0.1} value={intensity} onChange={(e) => setIntensity(Number(e.target.value))} />
+      </label>
+      <label>
+        The symbol's size (px): the rays reach past it
+        <input type="number" min={16} max={2048} value={size} onChange={(e) => setSize(Number(e.target.value))} />
+      </label>
+      <button disabled={props.busy || !clips.length || !(size >= 16 && size <= 2048)} onClick={() => props.onRun({ kind: "effect", clips, particle, size, intensity })}>
+        {props.busy ? "Working…" : "Make the effect"}
+      </button>
+    </div>
+  );
+}
 
 function SkeletalForm(props: { asset: string; version: Meta; picked: string; chain: Chain }) {
   const [busy, run] = useBusy();
   const rigged = !!props.version.outputs.rig;
   const backdrop = !!props.version.outputs.layers || props.version.metrics?.kind === "background"; // SP3: parallax layers
-  const offered = backdrop ? CLIPS_BACKGROUND : CLIPS_2D;
+  const effect = props.version.metrics?.kind === "effect"; // SP4: rays and a burst on their own
+  const offered = backdrop ? CLIPS_BACKGROUND : effect ? CLIPS_EFFECT : CLIPS_2D;
   const [clips, setClips] = useState<string[]>(rigged ? [] : backdrop ? ["ambient"] : ["idle", "land", "win"]);
-  const [template, setTemplate] = useState("single");
+  const [template, setTemplate] = useState(rigged ? String(props.version.metrics?.template ?? "single") : "single"); // a rig: its own
+  const [particle, setParticle] = useState("coin");
+  const flies = clips.includes("burst") && !(rigged && "burst" in ((props.version.metrics?.clips as Record<string, unknown>) ?? {})); // a rig's burst keeps its picture
   const [replace, setReplace] = useState(false);
   const [intensity, setIntensity] = useState(0.5);
   const [size, setSize] = useState(256);
@@ -970,7 +1034,7 @@ function SkeletalForm(props: { asset: string; version: Meta; picked: string; cha
             value={template}
             onChange={(e) => {
               setTemplate(e.target.value);
-              if (e.target.value === "stack") setClips((c) => c.filter((x) => x !== "shine")); // one outline: not a stack's
+              if (e.target.value === "stack") setClips((c) => c.filter((x) => !OWN_PARTS.includes(x))); // its pieces move apart
             }}
           >
             {TEMPLATES_2D.map(([id, text]) => (
@@ -991,11 +1055,23 @@ function SkeletalForm(props: { asset: string; version: Meta; picked: string; cha
         <legend>Clips</legend>
         {offered.map(([id, text]) => (
           <label key={id} className="choice">
-            <input type="checkbox" checked={clips.includes(id)} disabled={id === "shine" && template === "stack" && !rigged} onChange={(e) => toggle(id, e.target.checked)} />
+            <input type="checkbox" checked={clips.includes(id)} disabled={OWN_PARTS.includes(id) && template === "stack"} onChange={(e) => toggle(id, e.target.checked)} />
             <span>{text}</span>
           </label>
         ))}
       </fieldset>
+      {flies && (
+        <label>
+          What flies out
+          <select value={particle} onChange={(e) => setParticle(e.target.value)}>
+            {PARTICLES.map(([id, text]) => (
+              <option key={id} value={id}>
+                {text}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label>
         Strength {intensity.toFixed(1)}
         <input type="range" min={0.1} max={1} step={0.1} value={intensity} onChange={(e) => setIntensity(Number(e.target.value))} />
@@ -1012,10 +1088,10 @@ function SkeletalForm(props: { asset: string; version: Meta; picked: string; cha
           run(() =>
             props.chain(props.asset, props.version.version, [
               rigged
-                ? ["clips2d", { clips, intensity, replace }]
+                ? ["clips2d", { clips, intensity, replace, ...(flies ? { particle } : {}) }]
                 : backdrop
                   ? ["rig2d", { kind: "background", clips, intensity }]
-                  : ["rig2d", { clips, intensity, size, template, ...key }],
+                  : ["rig2d", { clips, intensity, size, template, ...key, ...(flies ? { particle } : {}) }],
             ]),
           )
         }

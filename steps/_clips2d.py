@@ -1,8 +1,11 @@
 """Research 20's slot clips for a symbol rig, procedural on the root bone and the additive `glow` slot, from an
 intensity (0-1), a duration and loop. SP1: `idle`, `land`, `win`; SP2 (2026-12-03): `float`, `anticipation`,
 `big_win`, `dim`, `transform`, `shine` (a bright band sweeping across, clipped to the symbol's outline: the rig's
-`shine` bone and slot, `steps/rig2d.py` adds them with the clip). Names and default lengths: research 20 §10
-(decided 2026-12-03; `shine` 1 s, ours). A looping clip ends where it begins. The template moves the anchor
+`shine` bone and slot, `steps/rig2d.py` adds them with the clip); SP4 (2026-12-03): `pulse` (the glow breathing),
+`pop` (a text pop), `rays` (light rays turning behind it) and `burst` (coins or stars flying out), the last two
+with parts of their own. Names and default lengths: research 20 §10 (decided 2026-12-03; `shine`, `pulse`, `pop`,
+`rays`, `burst` ours). Clips carry `events`, the sound cues research 20 §SP4 names: `land` on landing, `ding` on
+a win's flash, `whoosh` on a transform or a pop, `coin` as a burst leaves. A looping clip ends where it begins. The template moves the anchor
 (`steps/rig2d.py`): a `pendulum` hangs from it, so its idle sways round it instead of breathing; a `stack`
 (letters, cards) plays each clip on every piece, one after another (`staggered`)."""
 
@@ -22,7 +25,14 @@ DEFAULTS = {
     "transform": (0.8, False),
     "shine": (1.0, False),
     "ambient": (8.0, True),  # a background's (SP3)
+    "pulse": (1.0, True),
+    "pop": (0.6, False),
+    "rays": (2.0, True),
+    "burst": (1.2, False),
 }
+OWN_PARTS = ("shine", "rays", "burst")  # clips that add parts of their own to the rig (steps/rig2d.py)
+RAYS = 12  # light rays round the circle: the picture repeats every 360 / RAYS degrees, so a loop turns that far
+PARTICLES = 10  # a burst's coins or stars
 SHINE_TILT = 20  # degrees the band leans from upright
 TEMPLATES = ("single", "pivot-bottom", "pendulum", "stack")
 STAGGER = 0.08  # s between one piece's clip and the next's in a stack
@@ -31,6 +41,10 @@ WHITE, CLEAR = [1.0, 1.0, 1.0, 1.0], [1.0, 1.0, 1.0, 0.0]
 
 def _key(t: float, value, curve="linear") -> dict:
     return {"time": round(t, 4), "value": value, "curve": curve}
+
+
+def _event(t: float, name: str) -> dict:
+    return {"time": round(t, 4), "name": name}
 
 
 def _idle(h: float, k: float, d: float, template: str, w: float) -> dict:
@@ -70,7 +84,7 @@ def _land(h: float, k: float, d: float, template: str, w: float) -> dict:
         _key(0.75 * d, [1 + squash, 1 - squash], EASE),
         _key(d, [1.0, 1.0]),
     ]
-    return {"bones": {"root": {"translate": move, "scale": scale}}}
+    return {"bones": {"root": {"translate": move, "scale": scale}}, "events": [_event(0.6 * d, "land")]}
 
 
 def _hops(h: float, k: float, d: float, hops: int) -> list[dict]:
@@ -95,7 +109,8 @@ def _win(h: float, k: float, d: float, template: str, w: float) -> dict:
     ]
     scale = [_key(0, [1.0, 1.0], EASE_OUT), _key(0.25 * d, [pulse, pulse], EASE), _key(0.6 * d, [1.0, 1.0])]
     glow = [_key(0, CLEAR, EASE_OUT), _key(0.25 * d, [1.0, 1.0, 1.0, 0.6 * k], EASE), _key(d, CLEAR)]
-    return {"bones": {"root": {"translate": move, "scale": scale}}, "slots": {"glow": {"color": glow}}}
+    bones, slots = {"root": {"translate": move, "scale": scale}}, {"glow": {"color": glow}}
+    return {"bones": bones, "slots": slots, "events": [_event(0.25 * d, "ding")]}
 
 
 def _big_win(h: float, k: float, d: float, template: str, w: float) -> dict:
@@ -110,7 +125,8 @@ def _big_win(h: float, k: float, d: float, template: str, w: float) -> dict:
     scale.append(_key(d, [1.0, 1.0]))
     glow.append(_key(d, CLEAR))
     bones = {"root": {"translate": _hops(h, k, d, 4), "scale": scale}}
-    return {"bones": bones, "slots": {"glow": {"color": glow}}}
+    events = [_event(i * d / 2 + d / 8, "ding") for i in range(2)]
+    return {"bones": bones, "slots": {"glow": {"color": glow}}, "events": events}
 
 
 def _dim(h: float, k: float, d: float, template: str, w: float) -> dict:
@@ -123,7 +139,7 @@ def _transform(h: float, k: float, d: float, template: str, w: float) -> dict:
     """A wild expanding: it turns edge-on (scaled to nothing across), flashes, and turns back."""
     scale = [_key(0, [1.0, 1.0], EASE_IN), _key(d / 2, [0.02, 1 + 0.1 * k], EASE_OUT), _key(d, [1.0, 1.0])]
     glow = [_key(0, CLEAR, EASE), _key(d / 2, [1.0, 1.0, 1.0, 0.8 * k], EASE), _key(d, CLEAR)]
-    return {"bones": {"root": {"scale": scale}}, "slots": {"glow": {"color": glow}}}
+    return {"bones": {"root": {"scale": scale}}, "slots": {"glow": {"color": glow}}, "events": [_event(0, "whoosh")]}
 
 
 def shine_band(w: float, h: float) -> tuple[int, int, float]:
@@ -143,6 +159,72 @@ def _shine(h: float, k: float, d: float, template: str, w: float) -> dict:
     return {"bones": {"shine": {"translate": move}}, "slots": {"shine": {"color": seen}}}
 
 
+
+
+def _pulse(h: float, k: float, d: float, template: str, w: float) -> dict:
+    """The glow breathing in and out (up to 0.5 at full intensity), a slight swell with it; loops."""
+    glow = [_key(0, CLEAR, EASE), _key(d / 2, [1.0, 1.0, 1.0, 0.5 * k], EASE), _key(d, CLEAR)]
+    s = 1 + 0.03 * k
+    scale = [_key(0, [1.0, 1.0], EASE), _key(d / 2, [s, s], EASE), _key(d, [1.0, 1.0])]
+    return {"bones": {"root": {"scale": scale}}, "slots": {"glow": {"color": glow}}}
+
+
+def _pop(h: float, k: float, d: float, template: str, w: float) -> dict:
+    """A text pop ("BIG WIN"): from nothing past its size and back, a squash, then a flash of the glow."""
+    over = 1 + 0.25 * k
+    scale = [
+        _key(0, [0.0, 0.0], EASE_OUT),
+        _key(0.4 * d, [over, over], EASE),
+        _key(0.6 * d, [1 + 0.1 * k, 1 - 0.1 * k], EASE),
+        _key(0.8 * d, [1.0, 1.0]),
+    ]
+    glow = [_key(0, CLEAR), _key(0.4 * d, CLEAR, EASE_OUT), _key(0.55 * d, [1.0, 1.0, 1.0, 0.8 * k], EASE), _key(d, CLEAR)]
+    return {"bones": {"root": {"scale": scale}}, "slots": {"glow": {"color": glow}}, "events": [_event(0, "whoosh")]}
+
+
+def rays_size(w: float, h: float) -> int:
+    """The rays' square picture behind a w x h symbol (or effect): reaching well past it."""
+    return max(16, round(1.6 * max(w, h)))
+
+
+def _rays(h: float, k: float, d: float, template: str, w: float) -> dict:
+    """Light rays turning behind it, one ray's step a loop (seamless), brightening and dimming with it."""
+    turn = [_key(0, 0.0), _key(d, -360 / RAYS)]  # clockwise; linear, so the turn never stops
+    lo, hi = [1.0, 1.0, 1.0, 0.6 * k], [1.0, 1.0, 1.0, k]
+    seen = [_key(0, lo, EASE), _key(d / 2, hi, EASE), _key(d, lo)]
+    return {"bones": {"rays": {"rotate": turn}}, "slots": {"rays": {"color": seen}}}
+
+
+def particle_size(w: float, h: float) -> int:
+    return max(8, round(0.22 * max(w, h)))
+
+
+def burst_paths(w: float, h: float, k: float, seed: int) -> list[tuple[float, float, float]]:
+    """Each particle's flight (dx, dy, spin degrees), seeded: round the whole circle, each in its own sector, as far
+    as 0.4-1.2 of the symbol's larger side times the intensity's share (some near, some far: a burst, not a ring)."""
+    import random
+
+    rng, out = random.Random(seed), []
+    for i in range(PARTICLES):
+        a = 2 * math.pi * (i + rng.uniform(0.2, 0.8)) / PARTICLES
+        r = max(w, h) * rng.uniform(0.4, 1.2) * (0.5 + 0.5 * k)
+        out.append((r * math.cos(a), r * math.sin(a), rng.choice((-1, 1)) * rng.uniform(180, 540)))
+    return out
+
+
+def _burst(h: float, k: float, d: float, template: str, w: float, seed: int = 0) -> dict:
+    """Coins or stars bursting out of it: each flies out and up, then falls as it slows (gravity), growing from
+    small, spinning, fading at the end."""
+    bones, slots = {}, {}
+    lift = 0.25 * max(w, h) * (0.5 + 0.5 * k)  # how far gravity bends the flight
+    for i, (dx, dy, spin) in enumerate(burst_paths(w, h, k, seed)):
+        fly = [_key(0, [0.0, 0.0], EASE_OUT), _key(0.4 * d, [0.7 * dx, 0.7 * dy + lift], EASE_IN), _key(d, [dx, dy - 2 * lift])]
+        grow = [_key(0, [0.2, 0.2], EASE_OUT), _key(0.15 * d, [1.0, 1.0]), _key(d, [0.8, 0.8])]
+        bones[f"particle_{i}"] = {"translate": fly, "scale": grow, "rotate": [_key(0, 0.0), _key(d, spin)]}
+        slots[f"particle_{i}"] = {"color": [_key(0, WHITE), _key(0.7 * d, WHITE, EASE), _key(d, CLEAR)]}
+    return {"bones": bones, "slots": slots, "events": [_event(0, "coin")]}
+
+
 BUILDERS = {
     "idle": _idle,
     "float": _float,
@@ -153,7 +235,12 @@ BUILDERS = {
     "dim": _dim,
     "transform": _transform,
     "shine": _shine,
+    "pulse": _pulse,
+    "pop": _pop,
+    "rays": _rays,
+    "burst": _burst,
 }
+EFFECT = ("rays", "burst")  # an effect rig's clips (kind effect: no picture of its own)
 
 
 def drift(w: float, scroll_scale: float, k: float = 1.0) -> float:
@@ -189,6 +276,8 @@ def staggered(made: dict, pieces: int) -> dict:
         return [k | {"time": round(k["time"] + dt, 4)} for k in keys]
 
     out = {"duration": round(made["duration"] + STAGGER * (pieces - 1), 4), "loop": made["loop"]}
+    if made.get("events"):  # one sound for the word, as the first piece moves
+        out["events"] = made["events"]
     for i in range(pieces):
         for timeline, keys in made.get("bones", {}).get("root", {}).items():
             out.setdefault("bones", {}).setdefault(f"piece_{i}", {})[timeline] = later(keys, STAGGER * i)
@@ -205,10 +294,12 @@ def clip(
     loop=None,
     template="single",
     width: float | None = None,
+    seed: int = 0,
 ) -> dict:
     """The animation `name` for a symbol `height` px tall and `width` wide (as tall: square; research 20's
-    defaults unless given)."""
+    defaults unless given); `seed` a burst's paths."""
     d0, l0 = DEFAULTS[name]
     d = duration or d0
-    body = BUILDERS[name](height, intensity, d, template, height if width is None else width)
+    w = height if width is None else width
+    body = _burst(height, intensity, d, template, w, seed) if name == "burst" else BUILDERS[name](height, intensity, d, template, w)
     return {"duration": d, "loop": l0 if loop is None else bool(loop), **body}

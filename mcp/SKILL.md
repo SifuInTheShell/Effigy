@@ -332,7 +332,12 @@ owner remove it). The result lists the absolute paths. Export the **checked** ve
   it adds a clipping slot, a `shine` bone and slot), each `{"name", "intensity", "duration", "loop"}` to change it;
   `"template"`: single (the anchor in the middle), pivot-bottom (stands and squashes), pendulum (hangs and sways),
   stack (a word's letters or a row of cards, split where a column is fully clear: each piece plays the clips in
-  turn; no shine).
+  turn; no shine, rays or burst). Win effects (SP4): pulse 1 s looping (the glow breathes), pop 0.6 s (a text pop:
+  in from nothing, a squash, a flash; for a "BIG WIN" picture), rays 2 s looping (light rays turning behind the
+  symbol), burst 1.2 s (10 coins or stars flying out; `"particle": "coin" | "star"`, `"seed"` for other flights).
+  An effect on its own, no picture: `run_step(asset, null, "rig2d", {"kind": "effect", "size": 256})` (rays and a
+  burst round a 256 px symbol). Clips carry events, sound cues (`land`, `ding`, `whoosh`, `coin`; the report's
+  `events`): Spine events in the export, in Godot the scene root's `rig_event(name)` signal.
   `run_step(asset, <rig version>, "clips2d", {"clips": [...], "replace": false})` changes a rig's clips on the same
   art. An animated background (SP3): `run_step(asset, <layers version>, "rig2d", {"kind": "background"})`, a bone
   per parallax layer and the `ambient` clip (8 s looping, near layers sway more than far ones); the same exports.

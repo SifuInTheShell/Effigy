@@ -1,7 +1,7 @@
 # 20. Spine 2D skeletal animation for slot games: research and roadmap
 
 Status: proposal, 2026-11-27. SP1 built 2026-12-03 (branch `sp1-rig2d`), SP2's clip library, templates and
-`clips2d` (`sp2-clips`), the shine sweep with clipping (`sp2-shine`) and the stack template (`sp2-stack`); SP3's backgrounds without meshes (`sp3-backgrounds`); their CPU tests ran with the system Python,
+`clips2d` (`sp2-clips`), the shine sweep with clipping (`sp2-shine`) and the stack template (`sp2-stack`); SP3's backgrounds without meshes (`sp3-backgrounds`); SP4's win effects without sequences (`sp4-effects`: rays, burst, pulse, text pop, events, kind effect); their CPU tests ran with the system Python,
 the engines not yet (IMPLEMENTATION "The 2D track"); the decisions in §10. In scope since the owner's revision of research 15 §5.7 (2026-11-27):
 skeletal animation of Effigy's own 2D assets is in, video-model animation stays out (§2). The milestones are named
 **SP0–SP7** here and get their M numbers when each one starts (M72 is taken by the Blender unwrapper, M73–M77 by

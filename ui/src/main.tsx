@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { api, fileUrl, waitJob, type Asset, type BlenderSetup, type ClipPack, type PortInfo, type TrashEntry, type CopyResult, type Check, type Drive, type Env, type FitQuality, type Folder, type HfStatus, type Libraries, type JobStatus, type Licence, type Meta, type Model, type AgentSetup, type Preset, type Presets, type Storage, type StorageItem } from "./api";
 import { AnimEditor } from "./anim/Editor";
-import { Actions2D, KitForm, PictureForm, SpritesForm, animatable, tools2D } from "./pixel/Panels";
+import { Actions2D, EffectForm, KitForm, PictureForm, SpritesForm, animatable, tools2D } from "./pixel/Panels";
 import { EditorCanvas, EditorPanel, usePixelEditor } from "./pixel/Editor";
 import { PixelView, is2D, isSheet } from "./pixel/View";
 import { DrawForm } from "./pixel/Panels";
@@ -1389,7 +1389,7 @@ function Category(props: { value: string; onChange: (c: string) => void; name: s
   );
 }
 
-type Mode = "describe" | "image" | "draw" | "kit"; // a model file: the Import page (M39); draw: a blank sheet (M57); kit: research 21's 2D-7
+type Mode = "describe" | "image" | "draw" | "kit" | "effect"; // a model file: the Import page (M39); draw: a blank sheet (M57); kit: research 21's 2D-7; effect: research 20 SP4
 
 // M17 turnaround sheets: the views left to right ("right" = the character's right side faces you)
 const SHEETS: [string, string[]][] = [
@@ -1498,6 +1498,20 @@ function NewAsset(props: {
         props.onError(e);
       }
     });
+  // research 20 SP4: a win effect, a rig drawn from nothing (no parent version)
+  const effect = (params: Record<string, unknown>) =>
+    run(async () => {
+      try {
+        let id = made.current;
+        if (!id) made.current = id = (await api.createAsset(name || "win effect", "2d")).id;
+        props.onCreated(id);
+        if (!(await props.chain(id, null, [["rig2d", params]]))) return; // the form stays for a retry
+        made.current = null;
+        setName("");
+      } catch (e) {
+        props.onError(e);
+      }
+    });
   const pictures = (kind: string, params: Record<string, unknown>) =>
     run(async () => {
       try {
@@ -1550,7 +1564,7 @@ function NewAsset(props: {
               aria-pressed={dim === d}
               onClick={() => {
                 setDim(d);
-                if (d === "3d" && (mode === "draw" || mode === "kit")) setMode("describe");
+                if (d === "3d" && (mode === "draw" || mode === "kit" || mode === "effect")) setMode("describe");
                 clearFile();
                 made.current = null;
               }}
@@ -1564,7 +1578,7 @@ function NewAsset(props: {
             [
               ["describe", "From a description"],
               ["image", "From an image"],
-              ...(dim === "2d" ? [["draw", "Draw it yourself"], ["kit", "A set drawn alike"]] : []),
+              ...(dim === "2d" ? [["draw", "Draw it yourself"], ["kit", "A set drawn alike"], ["effect", "A win effect"]] : []),
             ] as [Mode, string][]
           ).map(([m, title]) => (
             <button
@@ -1590,6 +1604,8 @@ function NewAsset(props: {
           <DrawForm busy={busy} onRun={blank} />
         ) : mode === "kit" ? (
           <KitForm missing={props.missing} onError={props.onError} />
+        ) : mode === "effect" ? (
+          <EffectForm busy={busy} onRun={effect} />
         ) : mode === "describe" ? (
           <>
             <label>

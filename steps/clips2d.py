@@ -4,7 +4,8 @@ re-timed on the same art.
 op run on a rig2d (or clips2d) version → the same files as rig2d (rig2d.json, parts/, preview.webp, report.json),
 the art copied. params: {clips: [names, or {"name", "intensity", "duration", "loop"}] (from `_clips2d.BUILDERS`; a background's from `_clips2d.BACKGROUND`),
 intensity: 0.5 (the default of every clip), replace: false (true: only these clips; false: these added, an
-existing one of the same name made again)}. The rig's template and size stay its own.
+existing one of the same name made again), particle: coin | star (SP4: a burst's picture, when the rig has no
+burst yet)}. The rig's template and size stay its own.
 """
 
 import json
@@ -26,7 +27,8 @@ def run(op, in_dir, out_dir, params):
         raise StepError("missing_input", "clips2d needs a skeletal rig (rig2d)")
     rig = json.loads((src / meta["outputs"]["rig"]).read_text(encoding="utf-8"))
     kind = rig["meta"].get("kind", "symbol")  # a background takes its own clips
-    p = rig2d._params({"kind": kind, "clips": params.get("clips", []), "intensity": params.get("intensity", 0.5)})
+    asked = {k: params[k] for k in ("particle",) if k in params}  # a burst's picture, when the rig has none yet
+    p = rig2d._params({"kind": kind, "clips": params.get("clips", []), "intensity": params.get("intensity", 0.5)} | asked)
     replace = params.get("replace", False)
     if not isinstance(replace, bool):
         raise StepError("bad_params", "replace: true or false")
@@ -47,11 +49,13 @@ def run(op, in_dir, out_dir, params):
     frames = rig2d.preview(rig, pictures, out)
     report = {
         "kind": rig["meta"]["kind"],
+        "template": rig["meta"]["template"],
         "bones": len(rig["bones"]),
         "slots": len(rig["slots"]),
         "parts": len(pictures),
         "size": rig["size"],
         "clips": {n: {"duration": a["duration"], "loop": a["loop"]} for n, a in rig["animations"].items()},
+        "events": rig2d.events(rig),
         "preview_frames": frames,
     }
     (out / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")

@@ -21,6 +21,13 @@ shows its edge; `meta.scroll_scales` keeps the layers' scroll scales for an engi
 `ambient` (8 s, a looping camera sway); the size and template are the picture's own (params ignored). ponytail:
 `sway` (meshes and weights) and `flicker` (a light layer) are SP3's next part; the layers are not trimmed.
 
+Win effects (SP4): the `rays` clip adds a bone and additive slot `rays` behind everything (a procedural picture of
+`_clips2d.RAYS` soft rays, clear in the setup pose); `burst` adds `_clips2d.PARTICLES` bones and slots
+`particle_<i>` in front (one picture: `particle` coin or star, drawn here; their flights from `seed`). kind effect
+(no input, or any): an effect on its own, a root and the `rays` and `burst` parts, `size` its box. Every clip's
+events (sound cues) are in the report. ponytail: sequence attachments (sparkles, flames as frame loops) are SP4's
+next part; the pictures are smooth, also on pixel art.
+
 The exports: `export` profiles `spine` and `godot-skeleton2d`; `clips2d` changes the clips of a rig without
 making it again.
 """
@@ -34,16 +41,18 @@ from PIL import Image
 from steps import _clips2d, _rig2d
 from steps._common import StepError, main, progress
 
-KINDS, PARTS = ("symbol", "background"), ("whole",)
+KINDS, PARTS = ("symbol", "background", "effect"), ("whole",)
+PARTICLE_KINDS = ("coin", "star")
 PIXEL_STEPS = ("pixelize", "sprites")
 PREVIEW_FPS, PREVIEW_MOST = 15, 150  # frames: a preview of every clip once, at most 10 s
 
 
 def _params(params: dict) -> dict:
-    background = params.get("kind") == "background"
-    p = {"kind": "symbol", "parts": "whole", "size": 256, "intensity": 0.5, "template": "single"}
-    p = p | {"clips": ["ambient"] if background else ["idle", "land", "win"]} | params
-    names = _clips2d.BACKGROUND if background else _clips2d.BUILDERS
+    kind = params.get("kind", "symbol")
+    first = {"background": ["ambient"], "effect": ["rays", "burst"]}.get(kind, ["idle", "land", "win"])
+    p = {"kind": "symbol", "parts": "whole", "size": 256, "intensity": 0.5, "template": "single", "seed": 0}
+    p = p | {"clips": first, "particle": "coin"} | params
+    names = {"background": _clips2d.BACKGROUND, "effect": _clips2d.EFFECT}.get(kind, _clips2d.BUILDERS)
     clips = [c if isinstance(c, dict) else {"name": c} for c in p["clips"]]
     ok = (
         p["kind"] in KINDS
@@ -52,6 +61,8 @@ def _params(params: dict) -> dict:
         and isinstance(p["size"], int)
         and (p["size"] == 0 or 16 <= p["size"] <= 2048)
         and 0 <= float(p["intensity"]) <= 1
+        and isinstance(p["seed"], int)
+        and p["particle"] in PARTICLE_KINDS
         and clips
         and all(c.get("name") in names for c in clips)
         and len({c["name"] for c in clips}) == len(clips)
@@ -228,24 +239,113 @@ def add_shine(rig: dict, pictures: dict[str, Image.Image]) -> None:
     rig["attachments"]["shine"] = {"shine": region | {"rotation": -_clips2d.SHINE_TILT}}
 
 
+def effect(p: dict, source: str) -> tuple[dict, dict[str, Image.Image]]:
+    """SP4's effect on its own: a root at the middle of a `size` px box, the clips' parts added by them."""
+    side = p["size"] or 256
+    rig = {
+        "rig2d": 1,
+        "size": [side, side],
+        "bones": [{"name": "root", "parent": None, "length": 0, "x": 0, "y": 0, "rotation": 0}],
+        "slots": [],
+        "attachments": {},
+        "animations": {},
+        "meta": {"kind": "effect", "template": "single", "source": source, "pixel_art": False},
+    }
+    pictures: dict[str, Image.Image] = {}
+    return animate(rig, p, pictures), pictures
+
+
+def _rays_picture(side: int) -> Image.Image:
+    """`_clips2d.RAYS` soft rays from the middle, pale gold, fading outwards: white where brightest (additive)."""
+    import numpy as np
+
+    y, x = (np.mgrid[:side, :side] + 0.5 - side / 2) / (side / 2)
+    r, a = np.hypot(x, y), np.arctan2(y, x)
+    ray = np.clip(np.cos(_clips2d.RAYS * a), 0, 1) ** 3
+    alpha = ray * np.clip(1 - r, 0, 1) ** 1.5 + 0.35 * np.clip(1 - 2.5 * r, 0, 1)  # the rays and a soft core
+    rgb = np.array([255, 236, 170], np.float32) * np.ones((side, side, 1), np.float32)
+    return Image.fromarray(np.dstack([rgb, 255 * np.clip(alpha, 0, 1)]).round().astype(np.uint8), "RGBA")
+
+
+def _particle_picture(side: int, kind: str) -> Image.Image:
+    """A gold coin (a rim, a lighter face, a shine up left) or a five-pointed star, drawn 4 times larger and
+    shrunk, so its edge is smooth."""
+    import math
+
+    from PIL import ImageDraw
+
+    big = side * 4
+    out = Image.new("RGBA", (big, big))
+    pen = ImageDraw.Draw(out)
+    if kind == "coin":
+        pen.ellipse((0, 0, big - 1, big - 1), fill=(196, 136, 24, 255))
+        pen.ellipse((big * 0.12, big * 0.12, big * 0.88, big * 0.88), fill=(242, 192, 52, 255))
+        pen.ellipse((big * 0.24, big * 0.2, big * 0.5, big * 0.42), fill=(255, 236, 150, 255))
+    else:
+        corners = []
+        for i in range(10):
+            a, r = math.pi / 2 + i * math.pi / 5, big / 2 * (1 if i % 2 == 0 else 0.45)
+            corners.append((big / 2 + r * math.cos(a), big / 2 - r * math.sin(a)))
+        pen.polygon(corners, fill=(255, 214, 72, 255), outline=(204, 140, 20, 255), width=max(1, big // 24))
+    return out.resize((side, side), Image.Resampling.LANCZOS)
+
+
+def add_rays(rig: dict, pictures: dict[str, Image.Image]) -> None:
+    """The `rays` clip's parts, once: a bone and an additive slot behind everything, round the body's middle."""
+    if any(b["name"] == "rays" for b in rig["bones"]):
+        return
+    side = _clips2d.rays_size(*rig["size"])
+    middle = rig["attachments"].get("body", {}).get("body", {}).get("y", 0)  # a symbol's middle from its anchor
+    pictures["parts/rays.png"] = _rays_picture(side)
+    rig["bones"].append({"name": "rays", "parent": "root", "length": 0, "x": 0, "y": middle, "rotation": 0})
+    rig["slots"].insert(0, {"name": "rays", "bone": "rays", "attachment": "rays", "blend": "additive", "color": [1.0, 1.0, 1.0, 0.0]})
+    rig["attachments"]["rays"] = {"rays": {"type": "region", "image": "parts/rays.png", "width": side, "height": side, "x": 0, "y": 0}}
+
+
+def add_burst(rig: dict, pictures: dict[str, Image.Image], particle: str) -> None:
+    """The `burst` clip's parts, once: `_clips2d.PARTICLES` bones from the body's middle, their slots in front of
+    everything, clear in the setup pose, sharing one picture."""
+    if any(b["name"] == "particle_0" for b in rig["bones"]):
+        return
+    side = _clips2d.particle_size(*rig["size"])
+    middle = rig["attachments"].get("body", {}).get("body", {}).get("y", 0)
+    pictures["parts/particle.png"] = _particle_picture(side, particle)
+    region = {"type": "region", "image": "parts/particle.png", "width": side, "height": side, "x": 0, "y": 0}
+    for i in range(_clips2d.PARTICLES):
+        rig["bones"].append({"name": f"particle_{i}", "parent": "root", "length": 0, "x": 0, "y": middle, "rotation": 0})
+        rig["slots"].append({"name": f"particle_{i}", "bone": f"particle_{i}", "attachment": "particle", "blend": "normal", "color": [1.0, 1.0, 1.0, 0.0]})
+        rig["attachments"][f"particle_{i}"] = {"particle": dict(region)}
+    rig["meta"]["particle"] = particle
+
+
 def animate(rig: dict, p: dict, pictures: dict[str, Image.Image]) -> dict:
-    """`rig` with the clips `p` asks for, made for its size and template (`clips2d` calls it on a made rig); the
-    `shine` clip adds its parts to the rig and their pictures to `pictures`."""
+    """`rig` with the clips `p` asks for, made for its size and template (`clips2d` calls it on a made rig); a
+    clip with parts of its own (`shine`, `rays`, `burst`) adds them to the rig and their pictures to `pictures`."""
     (w, h), template = rig["size"], rig["meta"]["template"]
     if rig["meta"]["kind"] == "background":
         for c in p["clips"]:
             k, scales = float(c.get("intensity", p["intensity"])), rig["meta"]["scroll_scales"]
             rig["animations"][c["name"]] = _clips2d.background_clip(c["name"], scales, w, k, c.get("duration"), c.get("loop"))
         return rig
+    seed = rig["meta"].setdefault("seed", p.get("seed", 0))
     for c in p["clips"]:
-        if c["name"] == "shine" and template == "stack":
-            raise StepError("bad_params", "shine sweeps one outline: not on a stack (its pieces move apart)")
+        if c["name"] in _clips2d.OWN_PARTS and template == "stack":
+            raise StepError("bad_params", f"{c['name']} has parts of its own: not on a stack (its pieces move apart)")
         if c["name"] == "shine":
             add_shine(rig, pictures)
+        if c["name"] == "rays":
+            add_rays(rig, pictures)
+        if c["name"] == "burst":
+            add_burst(rig, pictures, rig["meta"].get("particle", p.get("particle", "coin")))
         k = float(c.get("intensity", p["intensity"]))
-        made = _clips2d.clip(c["name"], h, k, c.get("duration"), c.get("loop"), template, width=w)
+        made = _clips2d.clip(c["name"], h, k, c.get("duration"), c.get("loop"), template, width=w, seed=seed)
         rig["animations"][c["name"]] = _clips2d.staggered(made, rig["meta"]["pieces"]) if template == "stack" else made
     return rig
+
+
+def events(rig: dict) -> dict[str, list]:
+    """Every clip's events (sound cues): {clip: [[name, time], ...]} for the clips that have any."""
+    return {n: [[e["name"], e["time"]] for e in a["events"]] for n, a in rig["animations"].items() if a.get("events")}
 
 
 def outputs(pictures: dict[str, Image.Image]) -> dict:
@@ -278,13 +378,16 @@ def preview(rig: dict, pictures: dict[str, Image.Image], out: Path) -> int:
 def run(op, in_dir, out_dir, params):
     if op not in ("run", "generate"):
         raise StepError("bad_params", f"unknown op {op!r} (run)")
-    if not in_dir:
-        raise StepError("missing_input", "rig2d needs a version with a picture")
     p, out = _params(params), Path(out_dir)
+    if not in_dir and p["kind"] != "effect":
+        raise StepError("missing_input", "rig2d needs a version with a picture (or layers); an effect needs none")
     progress(0.2, f"rig: {p['kind']}, clips {', '.join(c['name'] for c in p['clips'])}")
     if p["kind"] == "background":
         layers, found, source = _layers(Path(in_dir))
         rig, pictures = background(layers, found, p, source)
+    elif p["kind"] == "effect":  # nothing of the input's: an effect is drawn here
+        source = json.loads((Path(in_dir) / "meta.json").read_text(encoding="utf-8"))["version"] if in_dir else ""
+        rig, pictures = effect(p, source)
     else:
         picture, pixel, source = _picture(Path(in_dir), p.get("key"))
         rig, pictures = build(picture, pixel, p, source)
@@ -298,11 +401,13 @@ def run(op, in_dir, out_dir, params):
     frames = preview(rig, pictures, out)
     report = {
         "kind": rig["meta"]["kind"],
+        "template": rig["meta"]["template"],
         "bones": len(rig["bones"]),
         "slots": len(rig["slots"]),
         "parts": len(pictures),
         "size": rig["size"],
         "clips": {n: {"duration": a["duration"], "loop": a["loop"]} for n, a in rig["animations"].items()},
+        "events": events(rig),
         "preview_frames": frames,
     }
     (out / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")

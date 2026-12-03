@@ -6,7 +6,9 @@ Bezier tracks set handles per key, Spine's per segment: baking keeps the targets
 order: each slot's `z_index` is its place in the slot list. Blend: additive and multiply by a CanvasItemMaterial;
 Godot has no screen mode, so screen draws additive (the README says so). A clipping slot (SP2's shine) is a
 `Polygon2D` masking its children (`clip_children` 1: only clip); the slots it clips are drawn under it, each
-placed from its own bone by a `RemoteTransform2D` (Godot clips by the node tree, Spine by the draw order)."""
+placed from its own bone by a `RemoteTransform2D` (Godot clips by the node tree, Spine by the draw order). Events
+(SP4): a method track per clip calling the root's `emit_signal("rig_event", name)`; the root carries a built-in
+script declaring that signal, so a game connects to it for its sounds."""
 
 import math
 
@@ -14,6 +16,7 @@ from steps import _rig2d
 
 FPS = 30
 BLEND_MODE = {"additive": 1, "screen": 1, "multiply": 3}  # CanvasItemMaterial.BlendMode: ADD 1, MUL 3
+EVENTS_SCRIPT = "extends Node2D\\n\\n## Effigy: the clips' events (sound cues)\\nsignal rig_event(name: StringName)\\n"
 
 
 def _n(v: float) -> str:
@@ -98,9 +101,12 @@ def scene(rig: dict, name: str, pages: list[str], rects: dict[str, tuple[int, in
     images = sorted({a["image"] for atts in rig.get("attachments", {}).values() for a in atts.values() if "image" in a})
     blends = sorted({s.get("blend", "normal") for s in rig["slots"]} & BLEND_MODE.keys())
     animations = list(rig.get("animations", {}))
-    steps = 1 + len(pages) + len(images) + len(blends) + len(animations) + bool(animations)
+    events = any(rig["animations"][a].get("events") for a in animations)
+    steps = 1 + len(pages) + len(images) + len(blends) + len(animations) + bool(animations) + events
     lines = [f"[gd_scene load_steps={steps} format=3]", ""]
     lines += [f'[ext_resource type="Texture2D" path="{f}" id="{k + 1}_page"]' for k, f in enumerate(pages)] + [""]
+    if events:
+        lines += ['[sub_resource type="GDScript" id="GDScript_events"]', f'script/source = "{EVENTS_SCRIPT}"', ""]
     tex = {}
     for k, image in enumerate(images):
         tex[image] = f"AtlasTexture_{k}"
@@ -114,7 +120,8 @@ def scene(rig: dict, name: str, pages: list[str], rects: dict[str, tuple[int, in
     if animations:
         lines += ['[sub_resource type="AnimationLibrary" id="AnimationLibrary_1"]', "_data = {"]
         lines += [",\n".join(f'&"{a}": SubResource("Animation_{a}")' for a in animations), "}", ""]
-    lines += [f'[node name="{name}" type="Node2D"]', "", '[node name="Skeleton2D" type="Skeleton2D" parent="."]', ""]
+    lines += [f'[node name="{name}" type="Node2D"]'] + (['script = SubResource("GDScript_events")'] if events else [])
+    lines += ["", '[node name="Skeleton2D" type="Skeleton2D" parent="."]', ""]
     for b in rig["bones"]:
         x, y, r = b.get("x", 0.0), b.get("y", 0.0), b.get("rotation", 0.0)
         sx, sy = b.get("scale_x", 1.0), b.get("scale_y", 1.0)
@@ -182,4 +189,19 @@ def _animation(rig: dict, name: str) -> list[str]:
         colours = [_color(_rig2d.slot_color(rig, name, slots[slot], t)) for t in times]
         lines += _track(i, path, times, colours)
         i += 1
+    if events := an.get("events"):  # the root's signal, called at each event's time
+        calls = [f'{{\n"args": [&"rig_event", &"{e["name"]}"],\n"method": &"emit_signal"\n}}' for e in events]
+        lines += [
+            f'tracks/{i}/type = "method"',
+            f"tracks/{i}/imported = false",
+            f"tracks/{i}/enabled = true",
+            f'tracks/{i}/path = NodePath(".")',
+            f"tracks/{i}/interp = 1",
+            f"tracks/{i}/loop_wrap = true",
+            f"tracks/{i}/keys = {{",
+            f'"times": PackedFloat32Array({", ".join(_n(e["time"]) for e in events)}),',
+            f'"transitions": PackedFloat32Array({", ".join(["1"] * len(events))}),',
+            f'"values": [{", ".join(calls)}]',
+            "}",
+        ]
     return [*lines, ""]

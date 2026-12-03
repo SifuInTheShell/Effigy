@@ -335,6 +335,13 @@ def rig_profile(src: Path, outs: dict, out: Path, name: str, profile: str) -> li
         (out / f"{name}.tscn").write_text(_godot2d.scene(rig, name, files, rects), encoding="utf-8")
         text = _engine2d.GODOT_SKELETON_README.format(name=name, clips=", ".join(rig["animations"]))
         files = [f"{name}.tscn", *files]
+    cues = sorted({e["name"] for a in rig["animations"].values() for e in a.get("events", [])})
+    beside = [c for c in ("rays", "pulse") if c in rig["animations"]]
+    spine = profile == "spine"
+    if cues:
+        text += (_engine2d.SPINE_EVENTS if spine else _engine2d.GODOT_EVENTS).format(events=", ".join(cues), name=name)
+    if beside:
+        text += (_engine2d.SPINE_BESIDE if spine else _engine2d.GODOT_BESIDE).format(beside=" and ".join(beside))
     (out / "README.txt").write_text(text, encoding="utf-8")
     return [*files, "README.txt"]
 
