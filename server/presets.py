@@ -133,10 +133,11 @@ def reserve_gb(total: float) -> float:
 # the 32 GB laptop (docs/bench/m45.md): trellis2 Faithful 19.3–21.7, Fast 18.4 (21.3 after an in-process swap,
 # which jobs.py no longer does). The pre-flight refuses a step while less than this is free: Windows paged and
 # the worker died or crawled at ~3 GB free. Not listed: not measured, no check.
-RAM_GB = {"trellis2": 20}
-# M46b: at 1536, est.: the worker's ~18 GB plus the 1536 mesh (23.2 M faces against 10.8 M; host RAM fell to ~2 GB
-# free on the 32 GB laptop, m46.md)
-RAM_HD_GB = 28
+# C1 (2026-11-22, engine/trellis2/patches.lazy_flow_models: flow models off the host): a whole generate's peak
+# working set on the RTX 4090 desktop, the lantern: Faithful 7.3, Fast 7.0 (load alone was 19.4)
+RAM_GB = {"trellis2": 8}
+# C1: Faithful at 1536 on the same run: 11.1 (was 28, est.)
+RAM_HD_GB = 12
 
 
 def ram_need(step: str, params: dict) -> float | None:
