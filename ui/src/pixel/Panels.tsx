@@ -735,24 +735,61 @@ function TransitionsForm(props: { asset: string; version: Meta; versions: Meta[]
   );
 }
 
+// steps/_clips2d.py's clips (research 20 §10's names); the first three are a new rig's
 const CLIPS_2D: [string, string][] = [
-  ["idle", "Idle: breathes, loops"],
+  ["idle", "Idle: breathes (a pendulum sways), loops"],
   ["land", "Land: drops in and squashes"],
   ["win", "Win: hops, pulses and flashes"],
+  ["float", "Float: bobs up and down, loops"],
+  ["anticipation", "Anticipation: trembles, loops"],
+  ["big_win", "Big win: four hops, two pulses, two flashes"],
+  ["dim", "Dim: darkens, a losing symbol"],
+  ["transform", "Transform: turns edge-on and back, a wild expanding"],
+];
+const TEMPLATES_2D: [string, string][] = [
+  ["single", "In the middle"],
+  ["pivot-bottom", "Standing on its bottom"],
+  ["pendulum", "Hanging from its top"],
 ];
 
-/** Research 20 SP1: a symbol's skeletal rig and clips from this picture (steps/rig2d.py). */
+/** Research 20 SP1: a symbol's skeletal rig and clips from this picture (steps/rig2d.py); on a rig, its clips
+ * changed on the same art (SP2, steps/clips2d.py). */
 function SkeletalForm(props: { asset: string; version: Meta; picked: string; chain: Chain }) {
   const [busy, run] = useBusy();
-  const [clips, setClips] = useState<string[]>(CLIPS_2D.map(([id]) => id));
+  const rigged = !!props.version.outputs.rig;
+  const [clips, setClips] = useState<string[]>(rigged ? [] : ["idle", "land", "win"]);
+  const [template, setTemplate] = useState("single");
+  const [replace, setReplace] = useState(false);
   const [intensity, setIntensity] = useState(0.5);
   const [size, setSize] = useState(256);
   const key = /^image_\d+$/.test(props.picked) ? { key: props.picked } : {};
   const toggle = (id: string, on: boolean) => setClips((c) => CLIPS_2D.map(([x]) => x).filter((x) => (x === id ? on : c.includes(x))));
   return (
     <section className="stack" id="skeletal">
-      <h3>Skeletal clips</h3>
-      <p className="muted">One bone for the whole picture and keyframed clips on it, as slot symbols move; Finish exports it for Spine or Godot.</p>
+      <h3>{rigged ? "Change the clips" : "Skeletal clips"}</h3>
+      <p className="muted">
+        {rigged
+          ? "Add clips to this rig, or make it again with only these; the art and the bone stay."
+          : "One bone for the whole picture and keyframed clips on it, as slot symbols move; Finish exports it for Spine or Godot."}
+      </p>
+      {!rigged && (
+        <label>
+          Where it moves from
+          <select value={template} onChange={(e) => setTemplate(e.target.value)}>
+            {TEMPLATES_2D.map(([id, text]) => (
+              <option key={id} value={id}>
+                {text}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {rigged && (
+        <label className="choice">
+          <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
+          <span>Only these clips (drop the others)</span>
+        </label>
+      )}
       <fieldset>
         <legend>Clips</legend>
         {CLIPS_2D.map(([id, text]) => (
@@ -766,12 +803,23 @@ function SkeletalForm(props: { asset: string; version: Meta; picked: string; cha
         Strength {intensity.toFixed(1)}
         <input type="range" min={0.1} max={1} step={0.1} value={intensity} onChange={(e) => setIntensity(Number(e.target.value))} />
       </label>
-      <label>
-        Size (px, the longer side)
-        <input type="number" min={16} max={2048} value={size} onChange={(e) => setSize(Number(e.target.value))} />
-      </label>
-      <button disabled={busy || !clips.length || !(size >= 16 && size <= 2048)} onClick={() => run(() => props.chain(props.asset, props.version.version, [["rig2d", { clips, intensity, size, ...key }]]))}>
-        Make the rig
+      {!rigged && (
+        <label>
+          Size (px, the longer side)
+          <input type="number" min={16} max={2048} value={size} onChange={(e) => setSize(Number(e.target.value))} />
+        </label>
+      )}
+      <button
+        disabled={busy || !clips.length || !(size >= 16 && size <= 2048)}
+        onClick={() =>
+          run(() =>
+            props.chain(props.asset, props.version.version, [
+              rigged ? ["clips2d", { clips, intensity, replace }] : ["rig2d", { clips, intensity, size, template, ...key }],
+            ]),
+          )
+        }
+      >
+        {rigged ? "Change the clips" : "Make the rig"}
       </button>
     </section>
   );
@@ -794,14 +842,14 @@ export function tools2D(versions: Meta[], v: Meta, editor: boolean, kind?: strin
     animate,
     layers: layerable || v.step === "depth" || (v.step === "layers" && !!parent),
     editor: editor && (v.step === "pixelize" || v.step === "sprites"),
-    skeletal: !!v.outputs.image && !v.outputs.tile && !["layers", "depth", "rig2d"].includes(v.step), // research 20 SP1
+    skeletal: !!v.outputs.rig || (!!v.outputs.image && !v.outputs.tile && !["layers", "depth"].includes(v.step)), // research 20
     transitions: !!v.outputs.tile, // research 21's 2D-5
     finish2d: is2D(v) || v.step === "validate" || v.step === "export",
   };
   const rec =
     v.step === "brief"
       ? "pictures"
-      : ["validate", "export", "layers", "sprites", "rig2d", "tileset"].includes(v.step) || v.outputs.tile
+      : ["validate", "export", "layers", "sprites", "rig2d", "clips2d", "tileset"].includes(v.step) || v.outputs.tile
         ? "finish2d"
         : v.step === "depth" || (layerable && stage)
           ? "layers"
@@ -898,7 +946,7 @@ export function Actions2D(props: {
           <PixelInfo asset={props.asset} version={v} />
         </section>
       )}
-      {v.step === "rig2d" && (
+      {(v.step === "rig2d" || v.step === "clips2d") && (
         <section className="stack">
           <h3>Skeletal rig</h3>
           <p className="muted">
@@ -913,8 +961,8 @@ export function Actions2D(props: {
         </section>
       )}
       {show("transitions") && !!v.outputs.tile && <TransitionsForm asset={props.asset} version={v} versions={props.versions} chain={props.chain} />}
-      {show("skeletal") && !!v.outputs.image && !v.outputs.tile && !["layers", "depth", "rig2d"].includes(v.step) && (
-        <SkeletalForm asset={props.asset} version={v} picked={props.picked} chain={props.chain} />
+      {show("skeletal") && (!!v.outputs.rig || (!!v.outputs.image && !v.outputs.tile && !["layers", "depth"].includes(v.step))) && (
+        <SkeletalForm key={v.version} asset={props.asset} version={v} picked={props.picked} chain={props.chain} />
       )}
       {show("animate") && animate && <AnimateIt {...props} primary={v.step === "pixelize"} />}
       {show("editor") && props.onEdit && (v.step === "pixelize" || v.step === "sprites") && (

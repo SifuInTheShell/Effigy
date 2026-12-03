@@ -150,3 +150,48 @@ def test_export_spine_and_godot_skeleton2d(tmp_path):
         with pytest.raises(StepError) as e:
             export.run("run", str(version), str(tmp_path / f"x{profile}"), {"profile": profile})
         assert e.value.code == "missing_input"
+
+
+def test_every_clip_holds_and_the_looping_ones_close():
+    """SP2: the whole clip library on one rig, each template."""
+    for template in _clips2d.TEMPLATES:
+        p = rig2d._params({"size": 0, "template": template, "clips": list(_clips2d.BUILDERS)})
+        rig = rig2d.build(Image.new("RGBA", (20, 40), (9, 9, 9, 255)), False, p, "x")[0]
+        assert _rig2d.validate(rig) == [], template
+        for name, an in rig["animations"].items():
+            if an["loop"]:
+                for tl in an.get("bones", {}).get("root", {}).values():
+                    assert tl[0]["value"] == tl[-1]["value"], (template, name)
+    y = {t: rig2d.build(Image.new("RGBA", (20, 40), (9, 9, 9, 255)), False, rig2d._params({"size": 0, "template": t}), "x")[0]
+         ["attachments"]["body"]["body"]["y"] for t in _clips2d.TEMPLATES}
+    assert y == {"single": 0, "pivot-bottom": 20, "pendulum": -20}  # the picture's middle from the anchor
+    sway = _clips2d.clip("idle", 40, 0.5, template="pendulum")["bones"]["root"]
+    assert list(sway) == ["rotate"] and max(k["value"] for k in sway["rotate"]) == 3.0
+    dim = _clips2d.clip("dim", 40, 1.0)["slots"]["body"]["color"]
+    assert dim[-1]["value"] == [0.5, 0.5, 0.5, 1.0]
+    with pytest.raises(StepError):
+        rig2d._params({"template": "upside-down"})
+
+
+def test_clips2d_changes_the_clips_on_the_same_art(tmp_path):
+    from steps import clips2d
+
+    src = _picture(tmp_path)
+    made = tmp_path / "020_rig2d"
+    made.mkdir()
+    r = rig2d.run("run", str(src), str(made), {"size": 64, "template": "pivot-bottom"})
+    (made / "meta.json").write_text(json.dumps({"version": "020_rig2d", "step": "rig2d", "outputs": r["outputs"]}))
+    added = tmp_path / "030_clips2d"
+    added.mkdir()
+    out = clips2d.run("run", str(made), str(added), {"clips": ["dim", {"name": "idle", "duration": 3}]})
+    rig = json.loads((added / "rig2d.json").read_text())
+    assert list(rig["animations"]) == ["idle", "land", "win", "dim"] and rig["animations"]["idle"]["duration"] == 3
+    assert rig["meta"]["template"] == "pivot-bottom" and out["outputs"]["rig"] == "rig2d.json"
+    assert (added / "parts" / "body.png").read_bytes() == (made / "parts" / "body.png").read_bytes()
+    only = tmp_path / "040_clips2d"
+    only.mkdir()
+    clips2d.run("run", str(made), str(only), {"clips": ["big_win"], "replace": True})
+    assert list(json.loads((only / "rig2d.json").read_text())["animations"]) == ["big_win"]
+    for bad_in, params in ((src, {"clips": ["dim"]}), (made, {"clips": []}), (made, {"clips": ["x"]})):
+        with pytest.raises(StepError):
+            clips2d.run("run", str(bad_in), str(tmp_path / "050"), params)

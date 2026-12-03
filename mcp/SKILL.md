@@ -326,8 +326,11 @@ owner remove it). The result lists the absolute paths. Export the **checked** ve
   "win"], "intensity": 0.5, "size": 256})` makes a rig: one bone for the picture, keyframed clips on it, an additive
   glow for the win's flash (`look` plays its preview.webp). `export(asset, <rig2d version>, "spine")` writes Spine
   4.2 JSON + atlas (straight alpha) + images/ for the editor's Import Data; `"godot-skeleton2d"` a Skeleton2D scene
-  with an AnimationPlayer. Clips: idle 2 s looping, land 0.4 s, win 1 s, each `{"name", "intensity", "duration",
-  "loop"}` to change it.
+  with an AnimationPlayer. Clips: idle 2 s looping, float 1.5 s looping, anticipation 1 s looping, land 0.4 s, win 1 s,
+  big_win 2 s, dim 0.3 s, transform 0.8 s, each `{"name", "intensity", "duration", "loop"}` to change it;
+  `"template"`: single (the anchor in the middle), pivot-bottom (stands and squashes), pendulum (hangs and sways).
+  `run_step(asset, <rig version>, "clips2d", {"clips": [...], "replace": false})` changes a rig's clips on the same
+  art.
 - Terrain tilesets (research 21's 2D-5): from two seamless tiles of one asset (`concepts` op `tile`, twice),
   `run_step(asset, <tile version>, "tileset", {"other": "<the other tile's version>", "names": ["grass", "dirt"]})`
   makes the 16 Match Corners tiles (`other` null: the tile's edge against nothing); its report says whether every

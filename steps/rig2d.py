@@ -3,10 +3,12 @@
 op run on a version with a picture (`image`, or `key` one of its `image_<k>`: a cut-out, pixel art, an upload) →
 rig2d.json (`steps/_rig2d.py`'s model), parts/body.png, preview.webp (every clip once, 15 fps), report.json.
 params: {kind: "symbol", parts: "whole", size: 256 (px, the longer side; 0 keeps the picture's; pixel art scales by
-whole numbers, nearest), clips: ["idle", "land", "win"] (names, or {"name", "intensity", "duration", "loop"}),
-intensity: 0.5 (0-1, the default of every clip), key}. A symbol: one root bone at its middle, a slot `body` with
-the picture trimmed to what is opaque, and an additive slot `glow` with the same picture, clear in the setup pose,
-that the win's flash lights. The exports: `export` profiles `spine` and `godot-skeleton2d`.
+whole numbers, nearest), template: single | pivot-bottom | pendulum (SP2: the anchor at the symbol's middle, its
+bottom (it stands and squashes there) or its top (it hangs and sways)), clips: ["idle", "land", "win"] (names
+from `_clips2d.BUILDERS`, or {"name", "intensity", "duration", "loop"}), intensity: 0.5 (0-1, the default of every
+clip), key}. A symbol: one root bone at its anchor, a slot `body` with the picture trimmed to what is opaque, and
+an additive slot `glow` with the same picture, clear in the setup pose, that the wins' flashes light. The exports:
+`export` profiles `spine` and `godot-skeleton2d`; `clips2d` changes the clips of a rig without making it again.
 """
 
 import json
@@ -24,11 +26,13 @@ PREVIEW_FPS, PREVIEW_MOST = 15, 150  # frames: a preview of every clip once, at 
 
 
 def _params(params: dict) -> dict:
-    p = {"kind": "symbol", "parts": "whole", "size": 256, "clips": ["idle", "land", "win"], "intensity": 0.5} | params
+    p = {"kind": "symbol", "parts": "whole", "size": 256, "clips": ["idle", "land", "win"], "intensity": 0.5}
+    p = p | {"template": "single"} | params
     clips = [c if isinstance(c, dict) else {"name": c} for c in p["clips"]]
     ok = (
         p["kind"] in KINDS
         and p["parts"] in PARTS
+        and p["template"] in _clips2d.TEMPLATES
         and isinstance(p["size"], int)
         and (p["size"] == 0 or 16 <= p["size"] <= 2048)
         and 0 <= float(p["intensity"]) <= 1
@@ -65,7 +69,9 @@ def build(picture: Image.Image, pixel: bool, p: dict, source: str) -> tuple[dict
             size = (max(1, round(part.width * f)), max(1, round(part.height * f)))
             part = part.resize(size, Image.Resampling.LANCZOS)
     w, h = part.size
-    region = {"type": "region", "image": "parts/body.png", "width": w, "height": h, "x": 0, "y": 0}
+    # the picture's middle from the anchor: at it, above it (stands on it), below it (hangs from it)
+    y = {"single": 0, "pivot-bottom": h / 2, "pendulum": -h / 2}[p["template"]]
+    region = {"type": "region", "image": "parts/body.png", "width": w, "height": h, "x": 0, "y": y}
     rig = {
         "rig2d": 1,
         "size": [w, h],
@@ -76,12 +82,18 @@ def build(picture: Image.Image, pixel: bool, p: dict, source: str) -> tuple[dict
         ],
         "attachments": {"body": {"body": dict(region)}, "glow": {"glow": dict(region)}},
         "animations": {},
-        "meta": {"kind": p["kind"], "template": "single", "source": source, "pixel_art": pixel},
+        "meta": {"kind": p["kind"], "template": p["template"], "source": source, "pixel_art": pixel},
     }
+    return animate(rig, p), part
+
+
+def animate(rig: dict, p: dict) -> dict:
+    """`rig` with the clips `p` asks for, made for its height and template (`clips2d` calls it on a made rig)."""
     for c in p["clips"]:
         intensity = float(c.get("intensity", p["intensity"]))
-        rig["animations"][c["name"]] = _clips2d.clip(c["name"], h, intensity, c.get("duration"), c.get("loop"))
-    return rig, part
+        made = _clips2d.clip(c["name"], rig["size"][1], intensity, c.get("duration"), c.get("loop"), rig["meta"]["template"])
+        rig["animations"][c["name"]] = made
+    return rig
 
 
 def preview(rig: dict, part: Image.Image, out: Path) -> int:

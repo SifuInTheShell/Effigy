@@ -38,6 +38,7 @@ LIGHT = {
     "pixelize",  # M51: numpy and Pillow
     "sprites",  # M52: Blender on the CPU (Workbench), no model
     "rig2d",  # research 20 SP1: numpy and Pillow
+    "clips2d",  # research 20 SP2: numpy and Pillow
     "tileset",  # research 21's 2D-5: numpy and Pillow
     "parts:rename",  # a step, or step:op
     "transform",  # numpy on the CPU: a still model turned, scaled and placed

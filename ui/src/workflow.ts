@@ -74,7 +74,7 @@ export function taskOf(versions: Meta[], m: Meta, kind?: string): number {
     if (step === "pixelize") return m.params?.op === "edit" ? 3 : 1;
     if (step === "redraw") return 1;
     if (step === "layers" || step === "depth" || step === "tileset" || (step === "concepts" && m.params?.op === "tile")) return 2;
-    if (step === "sprites" || step === "rig2d") return 3;
+    if (step === "sprites" || step === "rig2d" || step === "clips2d") return 3;
     return 0;
   }
   if (step === "validate" || step === "export") return 5;
@@ -163,6 +163,7 @@ const STEPS: Record<string, string> = {
   parts: "Parts",
   pixelize: "Pixel art",
   rig2d: "Skeletal rig",
+  clips2d: "Skeletal clips changed",
   tileset: "Terrain tileset",
   redraw: "Redrawn picture",
   sprites: "Sprites",
