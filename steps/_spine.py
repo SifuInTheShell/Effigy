@@ -42,7 +42,12 @@ def _curve(key: dict, after: dict | None):
     v1 = after["value"] if isinstance(after["value"], list) else [after["value"]]
     out = []
     for a, b in zip(v0, v1, strict=True):
-        out += [t0 + c[0] * (t1 - t0), a + c[1] * (b - a), t0 + c[2] * (t1 - t0), a + c[3] * (b - a)]
+        out += [
+            t0 + c[0] * (t1 - t0),
+            a + c[1] * (b - a),
+            t0 + c[2] * (t1 - t0),
+            a + c[3] * (b - a),
+        ]
     return [round(v, 5) for v in out]
 
 
@@ -66,7 +71,10 @@ def _bounds(rig: dict) -> tuple[float, float, float, float]:
         for a in atts.values():
             if a.get("type") == "clipping" or slot in clear:
                 continue
-            m = _rig2d.compose(bones[owner[slot]], _rig2d.matrix(a.get("x", 0), a.get("y", 0), a.get("rotation", 0), 1, 1))
+            m = _rig2d.compose(
+                bones[owner[slot]],
+                _rig2d.matrix(a.get("x", 0), a.get("y", 0), a.get("rotation", 0), 1, 1),
+            )
             for u in (-a["width"] / 2, a["width"] / 2):
                 for v in (-a["height"] / 2, a["height"] / 2):
                     xs.append(m[0] * u + m[1] * v + m[4])
@@ -81,7 +89,9 @@ def skeleton(rig: dict, images: str = "./images/") -> dict:
     bones = []
     for b in rig["bones"]:
         row = {"name": b["name"]} | ({"parent": b["parent"]} if b.get("parent") else {})
-        row |= {spine: b[key] for key, spine, default in BONE_FIELDS if b.get(key, default) != default}
+        row |= {
+            spine: b[key] for key, spine, default in BONE_FIELDS if b.get(key, default) != default
+        }
         bones.append(row)
     slots = []
     for s in rig["slots"]:
@@ -98,9 +108,19 @@ def skeleton(rig: dict, images: str = "./images/") -> dict:
         for name, a in atts.items():
             if a.get("type") == "clipping":
                 flat = [round(v, 2) for xy in a["vertices"] for v in xy]
-                skin.setdefault(slot, {})[name] = {"type": "clipping", "end": a["end"], "vertexCount": len(a["vertices"]), "vertices": flat}
+                skin.setdefault(slot, {})[name] = {
+                    "type": "clipping",
+                    "end": a["end"],
+                    "vertexCount": len(a["vertices"]),
+                    "vertices": flat,
+                }
                 continue
-            row = {"x": a.get("x", 0), "y": a.get("y", 0), "width": a["width"], "height": a["height"]}
+            row = {
+                "x": a.get("x", 0),
+                "y": a.get("y", 0),
+                "width": a["width"],
+                "height": a["height"],
+            }
             if a.get("rotation"):
                 row["rotation"] = a["rotation"]
             if seq := a.get("sequence"):
@@ -114,20 +134,45 @@ def skeleton(rig: dict, images: str = "./images/") -> dict:
         out: dict = {}
         for bone, timelines in an.get("bones", {}).items():
             for timeline, keys in timelines.items():
-                write = (lambda v: {"value": v}) if timeline == "rotate" else (lambda v: {"x": v[0], "y": v[1]})
+                write = (
+                    (lambda v: {"value": v})
+                    if timeline == "rotate"
+                    else (lambda v: {"x": v[0], "y": v[1]})
+                )
                 out.setdefault("bones", {}).setdefault(bone, {})[timeline] = _keys(keys, write)
         for slot, timelines in an.get("slots", {}).items():
-            out.setdefault("slots", {})[slot] = {"rgba": _keys(timelines["color"], lambda v: {"color": _hex(v)})}
+            out.setdefault("slots", {})[slot] = {
+                "rgba": _keys(timelines["color"], lambda v: {"color": _hex(v)})
+            }
         for s in rig["slots"]:  # a sequence plays in every clip, from its start
-            if seq := rig.get("attachments", {}).get(s["name"], {}).get(s.get("attachment") or "", {}).get("sequence"):
-                key = {"mode": seq.get("mode", "loop"), "index": seq.get("start", 0), "delay": round(1 / seq["fps"], 6)}
-                out.setdefault("attachments", {}).setdefault("default", {}).setdefault(s["name"], {})[s["attachment"]] = {"sequence": [key]}
+            if (
+                seq := rig.get("attachments", {})
+                .get(s["name"], {})
+                .get(s.get("attachment") or "", {})
+                .get("sequence")
+            ):
+                key = {
+                    "mode": seq.get("mode", "loop"),
+                    "index": seq.get("start", 0),
+                    "delay": round(1 / seq["fps"], 6),
+                }
+                out.setdefault("attachments", {}).setdefault("default", {}).setdefault(
+                    s["name"], {}
+                )[s["attachment"]] = {"sequence": [key]}
         if an.get("events"):
             out["events"] = [{"time": e["time"], "name": e["name"]} for e in an["events"]]
         animations[name] = out
-    events = sorted({e["name"] for an in rig.get("animations", {}).values() for e in an.get("events", [])})
+    events = sorted(
+        {e["name"] for an in rig.get("animations", {}).values() for e in an.get("events", [])}
+    )
     x, y, w, h = _bounds(rig)
-    head = {"spine": VERSION, "x": round(x, 2), "y": round(y, 2), "width": round(w, 2), "height": round(h, 2)}
+    head = {
+        "spine": VERSION,
+        "x": round(x, 2),
+        "y": round(y, 2),
+        "width": round(w, 2),
+        "height": round(h, 2),
+    }
     return {
         "skeleton": head | {"images": images, "audio": ""},
         "bones": bones,
@@ -138,7 +183,11 @@ def skeleton(rig: dict, images: str = "./images/") -> dict:
     }
 
 
-def atlas(pages: list[tuple[str, tuple[int, int]]], regions: list[tuple[str, int, int, int, int, int]], pma=False) -> str:
+def atlas(
+    pages: list[tuple[str, tuple[int, int]]],
+    regions: list[tuple[str, int, int, int, int, int]],
+    pma=False,
+) -> str:
     """Spine's atlas text: per page its file, size and filter (and `pma: true` for premultiplied alpha), then its
     regions' bounds (x, y from the page's top left, width, height)."""
     blocks = []

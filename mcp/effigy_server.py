@@ -133,6 +133,10 @@ STEP_LABELS = {
     "pixelize": "Pixel art",
     "redraw": "Redrawn picture",
     "sprites": "Sprites",
+    "rig2d": "Skeletal rig",
+    "clips2d": "Skeletal clips changed",
+    "tileset": "Terrain tileset",
+    "nineslice": "Nine-slice panel",
 }
 PROFILES = {
     "godot": "Godot",
@@ -941,7 +945,13 @@ def make_kit(
     one palette. One subject after another (about 30 s each warm); a failed subject never stops the rest, bad params
     stop the kit. Returns {kit_id, items, folder, seed}: follow it with kit_status; then export_atlas packs the set
     (pixel art) or nineslice slices UI panels."""
-    body = {"subjects": subjects, "folder": folder, "category": category, "width": width, "height": height}
+    body = {
+        "subjects": subjects,
+        "folder": folder,
+        "category": category,
+        "width": width,
+        "height": height,
+    }
     body |= {"style": style or None, "seed": seed, "cutout": cutout, "pixel": pixel}
     return api("POST", "/api/kits", body)
 

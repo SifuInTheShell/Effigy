@@ -52,7 +52,9 @@ def mask(corners: tuple[int, ...], size: int, ragged: np.ndarray, feather: float
     v, u = (np.mgrid[:size, :size] + 0.5) / size
     field = tl * (1 - u) * (1 - v) + tr * u * (1 - v) + bl * (1 - u) * v + br * u * v
     if min(corners) == max(corners):
-        return np.full((size, size), float(corners[0]))  # one terrain: the noise never reaches across
+        return np.full(
+            (size, size), float(corners[0])
+        )  # one terrain: the noise never reaches across
     w = field + ragged
     if feather <= 0:
         return (w > 0.5).astype(np.float64)
@@ -64,7 +66,9 @@ def joint_ratio(left: np.ndarray, right: np.ndarray) -> float:
     """How hard the step is where `right` follows `left`: the mean grey step across the joint over the strongest
     step between neighbouring columns inside either (as `_pixel.seam_ratio` measures a tile's own wrap)."""
     a, b = (t[..., :3].astype(np.float32).mean(-1) for t in (left, right))
-    inside = max(np.abs(np.diff(a, axis=1)).mean(0).max(), np.abs(np.diff(b, axis=1)).mean(0).max(), 1e-6)
+    inside = max(
+        np.abs(np.diff(a, axis=1)).mean(0).max(), np.abs(np.diff(b, axis=1)).mean(0).max(), 1e-6
+    )
     return float(np.abs(a[:, -1] - b[:, 0]).mean() / inside)
 
 
@@ -85,7 +89,9 @@ def _tile(d: Path) -> tuple[np.ndarray, bool]:
     meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
     outs = meta.get("outputs", {})
     if "tile" not in outs:
-        raise StepError("missing_input", f"{meta['version']} has no seamless tile (concepts op tile)")
+        raise StepError(
+            "missing_input", f"{meta['version']} has no seamless tile (concepts op tile)"
+        )
     return np.asarray(Image.open(d / outs["tile"]).convert("RGBA")), meta.get("step") in PIXEL_STEPS
 
 
@@ -104,7 +110,9 @@ def run(op, in_dir, out_dir, params):
         and 0 <= float(p["edge"]) <= 0.3
         and 0 <= float(p["feather"]) <= 0.2
     ):
-        raise StepError("bad_params", f"bad tileset params: {params} (other: a version name of this asset)")
+        raise StepError(
+            "bad_params", f"bad tileset params: {params} (other: a version name of this asset)"
+        )
     first, pixel = _tile(Path(in_dir))
     if first.shape[0] != first.shape[1]:
         raise StepError("missing_input", "the tile is not square")
@@ -128,7 +136,13 @@ def run(op, in_dir, out_dir, params):
         sheet[y * size : (y + 1) * size, x * size : (x + 1) * size] = t
         rows.append({"x": x, "y": y, "corners": list(bits(i))})
     Image.fromarray(sheet).save(out / "tileset.png")
-    data = {"size": size, "names": names, "empty": second is None, "mode": "match_corners", "tiles": rows}
+    data = {
+        "size": size,
+        "names": names,
+        "empty": second is None,
+        "mode": "match_corners",
+        "tiles": rows,
+    }
     (out / "tileset.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
     # every pair that may meet side by side or one over the other: its joint as hard as the tiles' own lines
     worst = 0.0
@@ -138,7 +152,9 @@ def run(op, in_dir, out_dir, params):
             if (ta[1], ta[3]) == (tb[0], tb[2]):  # a's right corners are b's left ones
                 worst = max(worst, joint_ratio(tiles[a], tiles[b]))
             if (ta[2], ta[3]) == (tb[0], tb[1]):  # a's bottom corners are b's top ones
-                worst = max(worst, joint_ratio(tiles[a].transpose(1, 0, 2), tiles[b].transpose(1, 0, 2)))
+                worst = max(
+                    worst, joint_ratio(tiles[a].transpose(1, 0, 2), tiles[b].transpose(1, 0, 2))
+                )
     preview = _preview(tiles, size)
     preview.save(out / "preview.png")
     report = {
@@ -151,7 +167,12 @@ def run(op, in_dir, out_dir, params):
         "pixel_art": pixel,
     }
     (out / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
-    outputs = {"tileset": "tileset.png", "data": "tileset.json", "preview": "preview.png", "report": "report.json"}
+    outputs = {
+        "tileset": "tileset.png",
+        "data": "tileset.json",
+        "preview": "preview.png",
+        "report": "report.json",
+    }
     return {"outputs": outputs, "metrics": report}
 
 

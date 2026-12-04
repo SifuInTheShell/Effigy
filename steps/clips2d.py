@@ -27,8 +27,13 @@ def run(op, in_dir, out_dir, params):
         raise StepError("missing_input", "clips2d needs a skeletal rig (rig2d)")
     rig = json.loads((src / meta["outputs"]["rig"]).read_text(encoding="utf-8"))
     kind = rig["meta"].get("kind", "symbol")  # a background takes its own clips
-    asked = {k: params[k] for k in ("particle",) if k in params}  # a burst's picture, when the rig has none yet
-    p = rig2d._params({"kind": kind, "clips": params.get("clips", []), "intensity": params.get("intensity", 0.5)} | asked)
+    asked = {
+        k: params[k] for k in ("particle",) if k in params
+    }  # a burst's picture, when the rig has none yet
+    p = rig2d._params(
+        {"kind": kind, "clips": params.get("clips", []), "intensity": params.get("intensity", 0.5)}
+        | asked
+    )
     replace = params.get("replace", False)
     if not isinstance(replace, bool):
         raise StepError("bad_params", "replace: true or false")
@@ -53,7 +58,9 @@ def run(op, in_dir, out_dir, params):
         "slots": len(rig["slots"]),
         "parts": len(pictures),
         "size": rig["size"],
-        "clips": {n: {"duration": a["duration"], "loop": a["loop"]} for n, a in rig["animations"].items()},
+        "clips": {
+            n: {"duration": a["duration"], "loop": a["loop"]} for n, a in rig["animations"].items()
+        },
         "events": rig2d.events(rig),
         "budget": rig2d.budget(rig, pictures),
         "preview_frames": frames,

@@ -28,7 +28,9 @@ from steps._common import StepError, main, progress
 PIXEL_STEPS = ("pixelize", "sprites")
 SIDES = ("left", "top", "right", "bottom")
 STRETCH = ("stretch", "tile", "tile_fit")
-MIDDLE_TOLERANCE = 4  # times the tolerance: how far the flat middle's colour may wander before the border begins
+MIDDLE_TOLERANCE = (
+    4  # times the tolerance: how far the flat middle's colour may wander before the border begins
+)
 
 
 def _band(diffs: np.ndarray, tolerance: float, least: int) -> tuple[int, int] | None:
@@ -56,11 +58,17 @@ def find(panel: Image.Image, tolerance: float = 8) -> tuple[dict, str, str]:
     """(margins, stretch, how they were found: "alike" or "middle")."""
     a = _premultiplied(panel)
     h, w = a.shape[:2]
-    cols = np.abs(np.diff(a, axis=1)).mean(2).max(0)  # column x against x + 1, the most any row differs
+    cols = (
+        np.abs(np.diff(a, axis=1)).mean(2).max(0)
+    )  # column x against x + 1, the most any row differs
     rows = np.abs(np.diff(a, axis=0)).mean(2).max(1)
     x, y = _band(cols, tolerance, max(2, w // 8)), _band(rows, tolerance, max(2, h // 8))
     if x and y:
-        return {"left": x[0], "top": y[0], "right": w - x[1], "bottom": h - y[1]}, "stretch", "alike"
+        return (
+            {"left": x[0], "top": y[0], "right": w - x[1], "bottom": h - y[1]},
+            "stretch",
+            "alike",
+        )
     # no alike band: the flat middle, walked out from the centre along the centre lines until the border begins
     centre = a[h // 2, w // 2]
     off = np.abs(a - centre).mean(2) > MIDDLE_TOLERANCE * tolerance
@@ -90,7 +98,9 @@ def _fill(piece: Image.Image, size: tuple[int, int], stretch: str, nearest: bool
     return out
 
 
-def draw(panel: Image.Image, m: dict, size: tuple[int, int], stretch: str = "stretch", nearest=False) -> Image.Image:
+def draw(
+    panel: Image.Image, m: dict, size: tuple[int, int], stretch: str = "stretch", nearest=False
+) -> Image.Image:
     """The nine-slice of `panel` at `size` (at least its margins): the corners copied, the edges and middle filled."""
     w, h = panel.size
     width, height = max(size[0], m["left"] + m["right"]), max(size[1], m["top"] + m["bottom"])
@@ -112,7 +122,10 @@ def _picture(in_dir: Path, key: str | None) -> tuple[Image.Image, bool]:
     meta = json.loads((in_dir / "meta.json").read_text(encoding="utf-8"))
     outs, key = meta.get("outputs", {}), key or "image"
     if not re.fullmatch(r"image(_\d+)?", key) or key not in outs:
-        raise StepError("missing_input", f"{meta['version']} has no picture {key!r} (a sheet of frames: pick one)")
+        raise StepError(
+            "missing_input",
+            f"{meta['version']} has no picture {key!r} (a sheet of frames: pick one)",
+        )
     return Image.open(in_dir / outs[key]).convert("RGBA"), meta.get("step") in PIXEL_STEPS
 
 
@@ -125,11 +138,18 @@ def _preview(panel: Image.Image, m: dict, stretch: str, nearest: bool) -> Image.
         pen.line([(x, 0), (x, h - 1)], fill=(255, 0, 255, 255))
     for y in (m["top"], h - m["bottom"] - 1):
         pen.line([(0, y), (w - 1, y)], fill=(255, 0, 255, 255))
-    shown = [marked, *(draw(panel, m, size, stretch, nearest) for size in ((round(2.5 * w), h), (2 * w, 2 * h)))]
+    shown = [
+        marked,
+        *(draw(panel, m, size, stretch, nearest) for size in ((round(2.5 * w), h), (2 * w, 2 * h))),
+    ]
     gap = max(8, w // 16)
-    y, x = np.indices((max(s.height for s in shown) + 2 * gap, sum(s.width for s in shown) + 4 * gap))
+    y, x = np.indices(
+        (max(s.height for s in shown) + 2 * gap, sum(s.width for s in shown) + 4 * gap)
+    )
     grey = 200 - 40 * ((y // 8 + x // 8) % 2)  # a checker under the see-through parts
-    canvas = Image.fromarray(np.dstack([grey, grey, grey, np.full_like(grey, 255)]).astype(np.uint8))
+    canvas = Image.fromarray(
+        np.dstack([grey, grey, grey, np.full_like(grey, 255)]).astype(np.uint8)
+    )
     x = gap
     for s in shown:
         canvas.alpha_composite(s, (x, gap))
@@ -152,12 +172,17 @@ def run(op, in_dir, out_dir, params):
         and isinstance(p["size"], int)
         and (p["size"] == 0 or 16 <= p["size"] <= 2048)
     ):
-        raise StepError("bad_params", f"bad nineslice params: {params} (margins: {{{', '.join(SIDES)}}} in px)")
+        raise StepError(
+            "bad_params", f"bad nineslice params: {params} (margins: {{{', '.join(SIDES)}}} in px)"
+        )
     picture, pixel = _picture(Path(in_dir), p["key"])
     panel = picture.crop(picture.getchannel("A").getbbox() or (0, 0, *picture.size))
     if p["size"] and not pixel and max(panel.size) > p["size"]:
         f = p["size"] / max(panel.size)
-        panel = panel.resize((max(1, round(panel.width * f)), max(1, round(panel.height * f))), Image.Resampling.LANCZOS)
+        panel = panel.resize(
+            (max(1, round(panel.width * f)), max(1, round(panel.height * f))),
+            Image.Resampling.LANCZOS,
+        )
     w, h = panel.size
     progress(0.3, "margins")
     margins, stretch, how = find(panel, float(p["tolerance"]))
@@ -171,9 +196,17 @@ def run(op, in_dir, out_dir, params):
     data = {"size": [w, h], "margins": margins, "stretch": stretch, "pixel_art": pixel}
     (out / "nineslice.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
     _preview(panel, margins, stretch, pixel).save(out / "preview.png")
-    report = data | {"found": how, "least_size": [margins["left"] + margins["right"], margins["top"] + margins["bottom"]]}
+    report = data | {
+        "found": how,
+        "least_size": [margins["left"] + margins["right"], margins["top"] + margins["bottom"]],
+    }
     (out / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
-    outputs = {"panel": "panel.png", "data": "nineslice.json", "preview": "preview.png", "report": "report.json"}
+    outputs = {
+        "panel": "panel.png",
+        "data": "nineslice.json",
+        "preview": "preview.png",
+        "report": "report.json",
+    }
     return {"outputs": outputs, "metrics": report}
 
 

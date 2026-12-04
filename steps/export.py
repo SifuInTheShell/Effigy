@@ -315,7 +315,9 @@ def rig_profile(src: Path, outs: dict, out: Path, name: str, profile: str) -> li
     for f, page in zip(files, pages, strict=True):
         page.save(out / f)
     if profile == "spine":
-        (out / f"{name}.json").write_text(json.dumps(_spine.skeleton(rig), indent=1), encoding="utf-8")
+        (out / f"{name}.json").write_text(
+            json.dumps(_spine.skeleton(rig), indent=1), encoding="utf-8"
+        )
         sizes = [(f, page.size) for f, page in zip(files, pages, strict=True)]
         regions = [
             (_spine.region(i), p, x, y, pic.width, pic.height)
@@ -329,7 +331,10 @@ def rig_profile(src: Path, outs: dict, out: Path, name: str, profile: str) -> li
         text = _engine2d.SPINE_README.format(name=name, clips=", ".join(rig["animations"]))
         files = [f"{name}.json", f"{name}.atlas", *files, *parts]
     else:
-        rects = {i: (p, x, y, pic.width, pic.height) for i, pic, (p, x, y) in zip(images, pictures, places, strict=True)}
+        rects = {
+            i: (p, x, y, pic.width, pic.height)
+            for i, pic, (p, x, y) in zip(images, pictures, places, strict=True)
+        }
         (out / f"{name}.tscn").write_text(_godot2d.scene(rig, name, files, rects), encoding="utf-8")
         text = _engine2d.GODOT_SKELETON_README.format(name=name, clips=", ".join(rig["animations"]))
         files = [f"{name}.tscn", *files]
@@ -337,9 +342,13 @@ def rig_profile(src: Path, outs: dict, out: Path, name: str, profile: str) -> li
     beside = [c for c in ("rays", "pulse", "sparkle") if c in rig["animations"]]
     spine = profile == "spine"
     if cues:
-        text += (_engine2d.SPINE_EVENTS if spine else _engine2d.GODOT_EVENTS).format(events=", ".join(cues), name=name)
+        text += (_engine2d.SPINE_EVENTS if spine else _engine2d.GODOT_EVENTS).format(
+            events=", ".join(cues), name=name
+        )
     if beside:
-        text += (_engine2d.SPINE_BESIDE if spine else _engine2d.GODOT_BESIDE).format(beside=" and ".join(beside))
+        text += (_engine2d.SPINE_BESIDE if spine else _engine2d.GODOT_BESIDE).format(
+            beside=" and ".join(beside)
+        )
     (out / "README.txt").write_text(text, encoding="utf-8")
     return [*files, "README.txt"]
 
@@ -379,10 +388,14 @@ def sheet_profile(
         files = [f"{name}.png", "tileset.json"]
         empty, (first, second) = bool(data.get("empty")), data["names"]
         if profile == "godot-2d":
-            text = _engine2d.godot_terrain_tileset(f"{name}.png", data["size"], data["names"], data["tiles"], empty)
+            text = _engine2d.godot_terrain_tileset(
+                f"{name}.png", data["size"], data["names"], data["tiles"], empty
+            )
             (out / f"{name}.tres").write_text(text, encoding="utf-8")
             files.append(f"{name}.tres")
-            readme = _engine2d.GODOT_TERRAIN_README.format(name=name, first=first, second=second, size=data["size"])
+            readme = _engine2d.GODOT_TERRAIN_README.format(
+                name=name, first=first, second=second, size=data["size"]
+            )
         else:
             readme = _engine2d.UNREAL_TILE_README.format(name=name, w=data["size"], h=data["size"])
         (out / "README.txt").write_text(readme, encoding="utf-8")
@@ -392,16 +405,24 @@ def sheet_profile(
         Image.open(src / outs["panel"]).save(out / f"{name}.png")
         (w, h), m = data["size"], data["margins"]
         if profile == "godot-2d":
-            (out / f"{name}.tscn").write_text(_engine2d.godot_nine_patch(name, f"{name}.png", data), encoding="utf-8")
-            (out / f"{name}_style.tres").write_text(_engine2d.godot_style_box(f"{name}.png", data), encoding="utf-8")
+            (out / f"{name}.tscn").write_text(
+                _engine2d.godot_nine_patch(name, f"{name}.png", data), encoding="utf-8"
+            )
+            (out / f"{name}_style.tres").write_text(
+                _engine2d.godot_style_box(f"{name}.png", data), encoding="utf-8"
+            )
             files = [f"{name}.png", f"{name}.tscn", f"{name}_style.tres"]
             fill = "repeat" if data["stretch"] != "stretch" else "stretch"
             least = {"least_w": m["left"] + m["right"], "least_h": m["top"] + m["bottom"]}
-            readme = _engine2d.GODOT_NINESLICE_README.format(name=name, fill=fill, w=w, h=h, **m, **least)
+            readme = _engine2d.GODOT_NINESLICE_README.format(
+                name=name, fill=fill, w=w, h=h, **m, **least
+            )
         else:
             uv = {f"u_{s}": round(m[s] / (h if s in ("top", "bottom") else w), 4) for s in m}
             sliced = {"size": [w, h], "margins_px": m, "margins_uv": {s: uv[f"u_{s}"] for s in m}}
-            (out / f"{name}.nineslice.json").write_text(json.dumps(sliced, indent=1), encoding="utf-8")
+            (out / f"{name}.nineslice.json").write_text(
+                json.dumps(sliced, indent=1), encoding="utf-8"
+            )
             files = [f"{name}.png", f"{name}.nineslice.json"]
             readme = _engine2d.UNREAL_NINESLICE_README.format(name=name, **uv)
         (out / "README.txt").write_text(readme, encoding="utf-8")
@@ -485,7 +506,11 @@ def run(op, in_dir, out_dir, params):
                 "missing_input",
                 f"{meta['version']}: spine and godot-skeleton2d take a rig (rig2d), godot-2d and unreal-2d the rest",
             )
-        if not ({"tile", "layers", "rig", "tileset", "panel"} & outs.keys() or "sheet" in outs and "data" in outs):
+        if not (
+            {"tile", "layers", "rig", "tileset", "panel"} & outs.keys()
+            or "sheet" in outs
+            and "data" in outs
+        ):
             raise StepError(
                 "missing_input",
                 f"{meta['version']}: a 2D export needs a sprite sheet (pixel art or sprites), a tile, layers or a panel",

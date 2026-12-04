@@ -13,7 +13,13 @@ import uuid
 from server import jobs, library
 from server.library import ApiError
 
-CATEGORIES = ("icon", "item", "ui", "portrait", "picture")  # brief's 2D categories that make one thing each
+CATEGORIES = (
+    "icon",
+    "item",
+    "ui",
+    "portrait",
+    "picture",
+)  # brief's 2D categories that make one thing each
 PICTURE_STEP, PIXEL_STEP = "concepts", "pixelize"  # the tests run steps._echo instead
 KITS: dict[str, dict] = {}
 _one = threading.Lock()  # one kit at a time; a second waits for it
@@ -39,12 +45,23 @@ def plan(
     if not all(isinstance(x, int) and x % 64 == 0 and 256 <= x <= 2048 for x in (width, height)):
         raise ApiError(400, "bad_params", "width and height: multiples of 64 from 256 to 2048")
     if pixel is not None and not isinstance(pixel, dict):
-        raise ApiError(400, "bad_params", 'pixel: pixelize\'s params, e.g. {"height_px": 32, "palette": "pico-8"}')
+        raise ApiError(
+            400,
+            "bad_params",
+            'pixel: pixelize\'s params, e.g. {"height_px": 32, "palette": "pico-8"}',
+        )
     folder = library.folder_path(folder)
     if not folder:
         raise ApiError(400, "bad_params", "folder: the library folder the kit goes into")
     seed = random.randrange(2**31) if seed is None else seed
-    concepts = {"op": "image", "width": width, "height": height, "count": 1, "seed": seed, "cutout": cutout}
+    concepts = {
+        "op": "image",
+        "width": width,
+        "height": height,
+        "count": 1,
+        "seed": seed,
+        "cutout": cutout,
+    }
     return {
         "folder": folder,
         "category": category,
@@ -73,7 +90,9 @@ def _make(it: dict, k: dict) -> None:
     it["asset_id"] = asset["id"]
     library.update_asset(asset["id"], folder=k["folder"], tags=["kit"])
     jobs.publish("kit", public(k))
-    brief = _step(k, asset["id"], "brief", None, {"prompt": it["subject"], "category": k["category"]})
+    brief = _step(
+        k, asset["id"], "brief", None, {"prompt": it["subject"], "category": k["category"]}
+    )
     it["version"] = _step(k, asset["id"], PICTURE_STEP, brief, k["concepts"])
     if k["pixel"] is not None:
         it["version"] = _step(k, asset["id"], PIXEL_STEP, it["version"], k["pixel"])
@@ -92,7 +111,9 @@ def _run(k: dict) -> None:
                 it["status"] = "done"
             except Exception as e:  # noqa: BLE001 - one bad subject never stops the rest
                 it |= {"status": "failed", "error": str(e)}
-                if getattr(e, "code", "") == "bad_params":  # the same params for all: the rest would fail alike
+                if (
+                    getattr(e, "code", "") == "bad_params"
+                ):  # the same params for all: the rest would fail alike
                     k["cancel"] = True
         k["status"] = "cancelled" if k["cancel"] else "done"
         jobs.publish("kit", public(k))
@@ -102,7 +123,12 @@ def start(**settings) -> dict:
     k = plan(**settings) | {"kit_id": uuid.uuid4().hex[:12], "status": "running", "cancel": False}
     KITS[k["kit_id"]] = k
     threading.Thread(target=_run, args=(k,), daemon=True).start()
-    return {"kit_id": k["kit_id"], "items": len(k["items"]), "folder": k["folder"], "seed": k["concepts"]["seed"]}
+    return {
+        "kit_id": k["kit_id"],
+        "items": len(k["items"]),
+        "folder": k["folder"],
+        "seed": k["concepts"]["seed"],
+    }
 
 
 def get(kit_id: str) -> dict:

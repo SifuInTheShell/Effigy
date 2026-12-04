@@ -29,10 +29,22 @@ DEFAULTS = {
     "pop": (0.6, False),
     "rays": (2.0, True),
     "burst": (1.2, False),
-    "sparkle": (round(2 * 8 / 12, 4), True),  # two turns of a twinkle's 8 frames at 12 fps: the loop closes
+    "sparkle": (
+        round(2 * 8 / 12, 4),
+        True,
+    ),  # two turns of a twinkle's 8 frames at 12 fps: the loop closes
 }
-OWN_PARTS = ("shine", "rays", "burst", "sparkle")  # clips that add parts of their own to the rig (steps/rig2d.py)
-SPARKLES, SPARKLE_FRAMES, SPARKLE_FPS = 5, 8, 12  # twinkles over a symbol, each a sequence of frames
+OWN_PARTS = (
+    "shine",
+    "rays",
+    "burst",
+    "sparkle",
+)  # clips that add parts of their own to the rig (steps/rig2d.py)
+SPARKLES, SPARKLE_FRAMES, SPARKLE_FPS = (
+    5,
+    8,
+    12,
+)  # twinkles over a symbol, each a sequence of frames
 RAYS = 12  # light rays round the circle: the picture repeats every 360 / RAYS degrees, so a loop turns that far
 PARTICLES = 10  # a burst's coins or stars
 SHINE_TILT = 20  # degrees the band leans from upright
@@ -70,7 +82,9 @@ def _float(h: float, k: float, d: float, template: str, w: float) -> dict:
 def _anticipation(h: float, k: float, d: float, template: str, w: float) -> dict:
     """A tremble while the reels slow: quick turns of up to 3 degrees either way, a slight swell."""
     a, n = 3 * k, 8
-    turns = [_key(d * i / n, (a if i % 2 else -a) if 0 < i < n else 0.0, EASE) for i in range(n + 1)]
+    turns = [
+        _key(d * i / n, (a if i % 2 else -a) if 0 < i < n else 0.0, EASE) for i in range(n + 1)
+    ]
     s = 1 + 0.04 * k
     scale = [_key(0, [1.0, 1.0], EASE), _key(d / 2, [s, s], EASE), _key(d, [1.0, 1.0])]
     return {"bones": {"root": {"rotate": turns, "scale": scale}}}
@@ -86,7 +100,10 @@ def _land(h: float, k: float, d: float, template: str, w: float) -> dict:
         _key(0.75 * d, [1 + squash, 1 - squash], EASE),
         _key(d, [1.0, 1.0]),
     ]
-    return {"bones": {"root": {"translate": move, "scale": scale}}, "events": [_event(0.6 * d, "land")]}
+    return {
+        "bones": {"root": {"translate": move, "scale": scale}},
+        "events": [_event(0.6 * d, "land")],
+    }
 
 
 def _hops(h: float, k: float, d: float, hops: int) -> list[dict]:
@@ -94,7 +111,10 @@ def _hops(h: float, k: float, d: float, hops: int) -> list[dict]:
     keys, step = [_key(0, [0.0, 0.0], EASE_OUT)], 0.85 * d / hops
     for i in range(hops):
         up = 0.15 * h * k * (0.4 ** (i / max(1, hops - 1))) if hops > 1 else 0.15 * h * k
-        keys += [_key(i * step + step / 2, [0.0, up], EASE_IN), _key((i + 1) * step, [0.0, 0.0], EASE_OUT)]
+        keys += [
+            _key(i * step + step / 2, [0.0, up], EASE_IN),
+            _key((i + 1) * step, [0.0, 0.0], EASE_OUT),
+        ]
     keys[-1]["curve"] = "linear"
     return keys
 
@@ -109,8 +129,16 @@ def _win(h: float, k: float, d: float, template: str, w: float) -> dict:
         _key(0.7 * d, [0.0, 0.06 * h * k], EASE_IN),
         _key(0.85 * d, [0.0, 0.0]),
     ]
-    scale = [_key(0, [1.0, 1.0], EASE_OUT), _key(0.25 * d, [pulse, pulse], EASE), _key(0.6 * d, [1.0, 1.0])]
-    glow = [_key(0, CLEAR, EASE_OUT), _key(0.25 * d, [1.0, 1.0, 1.0, 0.6 * k], EASE), _key(d, CLEAR)]
+    scale = [
+        _key(0, [1.0, 1.0], EASE_OUT),
+        _key(0.25 * d, [pulse, pulse], EASE),
+        _key(0.6 * d, [1.0, 1.0]),
+    ]
+    glow = [
+        _key(0, CLEAR, EASE_OUT),
+        _key(0.25 * d, [1.0, 1.0, 1.0, 0.6 * k], EASE),
+        _key(d, CLEAR),
+    ]
     bones, slots = {"root": {"translate": move, "scale": scale}}, {"glow": {"color": glow}}
     return {"bones": bones, "slots": slots, "events": [_event(0.25 * d, "ding")]}
 
@@ -123,7 +151,10 @@ def _big_win(h: float, k: float, d: float, template: str, w: float) -> dict:
     for i in range(2):
         t0 = i * d / 2
         scale += [_key(t0 + d / 8, [pulse, pulse], EASE), _key(t0 + d / 4, [1.0, 1.0], EASE_OUT)]
-        glow += [_key(t0 + d / 8, [1.0, 1.0, 1.0, 0.9 * k], EASE), _key(t0 + d / 4, [1.0, 1.0, 1.0, 0.1 * k], EASE_OUT)]
+        glow += [
+            _key(t0 + d / 8, [1.0, 1.0, 1.0, 0.9 * k], EASE),
+            _key(t0 + d / 4, [1.0, 1.0, 1.0, 0.1 * k], EASE_OUT),
+        ]
     scale.append(_key(d, [1.0, 1.0]))
     glow.append(_key(d, CLEAR))
     bones = {"root": {"translate": _hops(h, k, d, 4), "scale": scale}}
@@ -139,9 +170,17 @@ def _dim(h: float, k: float, d: float, template: str, w: float) -> dict:
 
 def _transform(h: float, k: float, d: float, template: str, w: float) -> dict:
     """A wild expanding: it turns edge-on (scaled to nothing across), flashes, and turns back."""
-    scale = [_key(0, [1.0, 1.0], EASE_IN), _key(d / 2, [0.02, 1 + 0.1 * k], EASE_OUT), _key(d, [1.0, 1.0])]
+    scale = [
+        _key(0, [1.0, 1.0], EASE_IN),
+        _key(d / 2, [0.02, 1 + 0.1 * k], EASE_OUT),
+        _key(d, [1.0, 1.0]),
+    ]
     glow = [_key(0, CLEAR, EASE), _key(d / 2, [1.0, 1.0, 1.0, 0.8 * k], EASE), _key(d, CLEAR)]
-    return {"bones": {"root": {"scale": scale}}, "slots": {"glow": {"color": glow}}, "events": [_event(0, "whoosh")]}
+    return {
+        "bones": {"root": {"scale": scale}},
+        "slots": {"glow": {"color": glow}},
+        "events": [_event(0, "whoosh")],
+    }
 
 
 def shine_band(w: float, h: float) -> tuple[int, int, float]:
@@ -157,10 +196,13 @@ def _shine(h: float, k: float, d: float, template: str, w: float) -> dict:
     travel = -2 * shine_band(w, h)[2]
     move = [_key(0, [0.0, 0.0], EASE), _key(0.8 * d, [travel, 0.0])]
     a = 0.9 * k
-    seen = [_key(0, CLEAR), _key(0.1 * d, [1.0, 1.0, 1.0, a]), _key(0.7 * d, [1.0, 1.0, 1.0, a]), _key(0.8 * d, CLEAR)]
+    seen = [
+        _key(0, CLEAR),
+        _key(0.1 * d, [1.0, 1.0, 1.0, a]),
+        _key(0.7 * d, [1.0, 1.0, 1.0, a]),
+        _key(0.8 * d, CLEAR),
+    ]
     return {"bones": {"shine": {"translate": move}}, "slots": {"shine": {"color": seen}}}
-
-
 
 
 def _pulse(h: float, k: float, d: float, template: str, w: float) -> dict:
@@ -180,8 +222,17 @@ def _pop(h: float, k: float, d: float, template: str, w: float) -> dict:
         _key(0.6 * d, [1 + 0.1 * k, 1 - 0.1 * k], EASE),
         _key(0.8 * d, [1.0, 1.0]),
     ]
-    glow = [_key(0, CLEAR), _key(0.4 * d, CLEAR, EASE_OUT), _key(0.55 * d, [1.0, 1.0, 1.0, 0.8 * k], EASE), _key(d, CLEAR)]
-    return {"bones": {"root": {"scale": scale}}, "slots": {"glow": {"color": glow}}, "events": [_event(0, "whoosh")]}
+    glow = [
+        _key(0, CLEAR),
+        _key(0.4 * d, CLEAR, EASE_OUT),
+        _key(0.55 * d, [1.0, 1.0, 1.0, 0.8 * k], EASE),
+        _key(d, CLEAR),
+    ]
+    return {
+        "bones": {"root": {"scale": scale}},
+        "slots": {"glow": {"color": glow}},
+        "events": [_event(0, "whoosh")],
+    }
 
 
 def rays_size(w: float, h: float) -> int:
@@ -220,10 +271,20 @@ def _burst(h: float, k: float, d: float, template: str, w: float, seed: int = 0)
     bones, slots = {}, {}
     lift = 0.25 * max(w, h) * (0.5 + 0.5 * k)  # how far gravity bends the flight
     for i, (dx, dy, spin) in enumerate(burst_paths(w, h, k, seed)):
-        fly = [_key(0, [0.0, 0.0], EASE_OUT), _key(0.4 * d, [0.7 * dx, 0.7 * dy + lift], EASE_IN), _key(d, [dx, dy - 2 * lift])]
+        fly = [
+            _key(0, [0.0, 0.0], EASE_OUT),
+            _key(0.4 * d, [0.7 * dx, 0.7 * dy + lift], EASE_IN),
+            _key(d, [dx, dy - 2 * lift]),
+        ]
         grow = [_key(0, [0.2, 0.2], EASE_OUT), _key(0.15 * d, [1.0, 1.0]), _key(d, [0.8, 0.8])]
-        bones[f"particle_{i}"] = {"translate": fly, "scale": grow, "rotate": [_key(0, 0.0), _key(d, spin)]}
-        slots[f"particle_{i}"] = {"color": [_key(0, WHITE), _key(0.7 * d, WHITE, EASE), _key(d, CLEAR)]}
+        bones[f"particle_{i}"] = {
+            "translate": fly,
+            "scale": grow,
+            "rotate": [_key(0, 0.0), _key(d, spin)],
+        }
+        slots[f"particle_{i}"] = {
+            "color": [_key(0, WHITE), _key(0.7 * d, WHITE, EASE), _key(d, CLEAR)]
+        }
     return {"bones": bones, "slots": slots, "events": [_event(0, "coin")]}
 
 
@@ -234,7 +295,9 @@ def sparkle_size(w: float, h: float) -> int:
 def _sparkle(h: float, k: float, d: float, template: str, w: float) -> dict:
     """Twinkles over it: the sparkle slots shown while it plays; their frames twinkle on their own, out of step."""
     on = [1.0, 1.0, 1.0, 0.5 + 0.5 * k]
-    return {"slots": {f"sparkle_{i}": {"color": [_key(0, on), _key(d, on)]} for i in range(SPARKLES)}}
+    return {
+        "slots": {f"sparkle_{i}": {"color": [_key(0, on), _key(d, on)]} for i in range(SPARKLES)}
+    }
 
 
 BUILDERS = {
@@ -267,18 +330,28 @@ def ambient(scales: list[float], w: float, k: float, d: float) -> dict:
     bones = {}
     for i, s in enumerate(scales):
         a = round(drift(w, s, k), 2)
-        bones[f"layer_{i}"] = {"translate": [_key(0, [-a, 0.0], EASE), _key(d / 2, [a, 0.0], EASE), _key(d, [-a, 0.0])]}
+        bones[f"layer_{i}"] = {
+            "translate": [_key(0, [-a, 0.0], EASE), _key(d / 2, [a, 0.0], EASE), _key(d, [-a, 0.0])]
+        }
     return {"bones": bones}
 
 
-BACKGROUND = {"ambient": ambient}  # SP3's clips; `sway` (meshes) and `flicker` (a light layer) to come
+BACKGROUND = {
+    "ambient": ambient
+}  # SP3's clips; `sway` (meshes) and `flicker` (a light layer) to come
 
 
-def background_clip(name: str, scales: list[float], w: float, k: float = 0.5, duration=None, loop=None) -> dict:
+def background_clip(
+    name: str, scales: list[float], w: float, k: float = 0.5, duration=None, loop=None
+) -> dict:
     """The background clip `name` for layers of these scroll scales in a picture `w` px wide."""
     d0, l0 = DEFAULTS[name]
     d = duration or d0
-    return {"duration": d, "loop": l0 if loop is None else bool(loop), **BACKGROUND[name](scales, w, k, d)}
+    return {
+        "duration": d,
+        "loop": l0 if loop is None else bool(loop),
+        **BACKGROUND[name](scales, w, k, d),
+    }
 
 
 def staggered(made: dict, pieces: int) -> dict:
@@ -293,9 +366,13 @@ def staggered(made: dict, pieces: int) -> dict:
         out["events"] = made["events"]
     for i in range(pieces):
         for timeline, keys in made.get("bones", {}).get("root", {}).items():
-            out.setdefault("bones", {}).setdefault(f"piece_{i}", {})[timeline] = later(keys, STAGGER * i)
+            out.setdefault("bones", {}).setdefault(f"piece_{i}", {})[timeline] = later(
+                keys, STAGGER * i
+            )
         for slot, timelines in made.get("slots", {}).items():
-            out.setdefault("slots", {})[f"{slot}_{i}"] = {"color": later(timelines["color"], STAGGER * i)}
+            out.setdefault("slots", {})[f"{slot}_{i}"] = {
+                "color": later(timelines["color"], STAGGER * i)
+            }
     return out
 
 
@@ -314,5 +391,9 @@ def clip(
     d0, l0 = DEFAULTS[name]
     d = duration or d0
     w = height if width is None else width
-    body = _burst(height, intensity, d, template, w, seed) if name == "burst" else BUILDERS[name](height, intensity, d, template, w)
+    body = (
+        _burst(height, intensity, d, template, w, seed)
+        if name == "burst"
+        else BUILDERS[name](height, intensity, d, template, w)
+    )
     return {"duration": d, "loop": l0 if loop is None else bool(loop), **body}

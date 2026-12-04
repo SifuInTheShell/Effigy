@@ -17,7 +17,11 @@ import math
 from steps import _rig2d
 
 FPS = 30
-BLEND_MODE = {"additive": 1, "screen": 1, "multiply": 3}  # CanvasItemMaterial.BlendMode: ADD 1, MUL 3
+BLEND_MODE = {
+    "additive": 1,
+    "screen": 1,
+    "multiply": 3,
+}  # CanvasItemMaterial.BlendMode: ADD 1, MUL 3
 EVENTS_SCRIPT = "extends Node2D\\n\\n## Effigy: the clips' events (sound cues)\\nsignal rig_event(name: StringName)\\n"
 
 
@@ -105,7 +109,9 @@ def _track(i: int, path: str, times: list[float], values: list[str], update: int
     ]
 
 
-def scene(rig: dict, name: str, pages: list[str], rects: dict[str, tuple[int, int, int, int, int]]) -> str:
+def scene(
+    rig: dict, name: str, pages: list[str], rects: dict[str, tuple[int, int, int, int, int]]
+) -> str:
     """The `.tscn` of `rig`, its pictures on the atlas `pages` at `rects` (image path → page, x, y, w, h)."""
     images = _rig2d.images(rig)
     blends = sorted({s.get("blend", "normal") for s in rig["slots"]} & BLEND_MODE.keys())
@@ -113,37 +119,64 @@ def scene(rig: dict, name: str, pages: list[str], rects: dict[str, tuple[int, in
     events = any(rig["animations"][a].get("events") for a in animations)
     steps = 1 + len(pages) + len(images) + len(blends) + len(animations) + bool(animations) + events
     lines = [f"[gd_scene load_steps={steps} format=3]", ""]
-    lines += [f'[ext_resource type="Texture2D" path="{f}" id="{k + 1}_page"]' for k, f in enumerate(pages)] + [""]
+    lines += [
+        f'[ext_resource type="Texture2D" path="{f}" id="{k + 1}_page"]' for k, f in enumerate(pages)
+    ] + [""]
     if events:
-        lines += ['[sub_resource type="GDScript" id="GDScript_events"]', f'script/source = "{EVENTS_SCRIPT}"', ""]
+        lines += [
+            '[sub_resource type="GDScript" id="GDScript_events"]',
+            f'script/source = "{EVENTS_SCRIPT}"',
+            "",
+        ]
     tex = {}
     for k, image in enumerate(images):
         tex[image] = f"AtlasTexture_{k}"
         page, x, y, w, h = rects[image]
-        lines += [f'[sub_resource type="AtlasTexture" id="{tex[image]}"]', f'atlas = ExtResource("{page + 1}_page")']
+        lines += [
+            f'[sub_resource type="AtlasTexture" id="{tex[image]}"]',
+            f'atlas = ExtResource("{page + 1}_page")',
+        ]
         lines += [f"region = Rect2({x}, {y}, {w}, {h})", ""]
     for blend in blends:
-        lines += [f'[sub_resource type="CanvasItemMaterial" id="Material_{blend}"]', f"blend_mode = {BLEND_MODE[blend]}", ""]
+        lines += [
+            f'[sub_resource type="CanvasItemMaterial" id="Material_{blend}"]',
+            f"blend_mode = {BLEND_MODE[blend]}",
+            "",
+        ]
     for clip in animations:
         lines += _animation(rig, clip, tex)
     if animations:
         lines += ['[sub_resource type="AnimationLibrary" id="AnimationLibrary_1"]', "_data = {"]
         lines += [",\n".join(f'&"{a}": SubResource("Animation_{a}")' for a in animations), "}", ""]
-    lines += [f'[node name="{name}" type="Node2D"]'] + (['script = SubResource("GDScript_events")'] if events else [])
+    lines += [f'[node name="{name}" type="Node2D"]'] + (
+        ['script = SubResource("GDScript_events")'] if events else []
+    )
     lines += ["", '[node name="Skeleton2D" type="Skeleton2D" parent="."]', ""]
     for b in rig["bones"]:
         x, y, r = b.get("x", 0.0), b.get("y", 0.0), b.get("rotation", 0.0)
         sx, sy = b.get("scale_x", 1.0), b.get("scale_y", 1.0)
         parent = _path(rig, b["parent"]) if b.get("parent") else "Skeleton2D"
-        lines += [f'[node name="{b["name"]}" type="Bone2D" parent="{parent}"]', f"position = {_v2(x, -y)}"]
-        lines += [f"rotation = {_n(-math.radians(r))}", f"scale = {_v2(sx, sy)}", f"rest = {_rest(x, y, r, sx, sy)}", ""]
+        lines += [
+            f'[node name="{b["name"]}" type="Bone2D" parent="{parent}"]',
+            f"position = {_v2(x, -y)}",
+        ]
+        lines += [
+            f"rotation = {_n(-math.radians(r))}",
+            f"scale = {_v2(sx, sy)}",
+            f"rest = {_rest(x, y, r, sx, sy)}",
+            "",
+        ]
     clipped = _clipped(rig)
     for z, s in enumerate(rig["slots"]):
         a = rig.get("attachments", {}).get(s["name"], {}).get(s.get("attachment") or "")
         bone = _path(rig, s["bone"])
         if a and a.get("type") == "clipping":
             corners = ", ".join(f"{_n(x)}, {_n(-y)}" for x, y in a["vertices"])
-            lines += [f'[node name="{s["name"]}" type="Polygon2D" parent="{bone}"]', f"z_index = {z}", "clip_children = 1"]
+            lines += [
+                f'[node name="{s["name"]}" type="Polygon2D" parent="{bone}"]',
+                f"z_index = {z}",
+                "clip_children = 1",
+            ]
             lines += [f"polygon = PackedVector2Array({corners})", ""]
             continue
         here = _slot_path(rig, s["name"], clipped)
@@ -155,18 +188,29 @@ def scene(rig: dict, name: str, pages: list[str], rects: dict[str, tuple[int, in
         if (color := s.get("color", [1.0, 1.0, 1.0, 1.0])) != [1.0, 1.0, 1.0, 1.0]:
             lines.append(f"modulate = {_color(color)}")
         place = [f"position = {_v2(a.get('x', 0), -a.get('y', 0))}"] if a else []
-        place += [f"rotation = {_n(-math.radians(a['rotation']))}"] if a and a.get("rotation") else []
+        place += (
+            [f"rotation = {_n(-math.radians(a['rotation']))}"] if a and a.get("rotation") else []
+        )
         if a:
             lines.append(f'texture = SubResource("{tex[a["image"]]}")')
         if s["name"] in clipped:  # its bone places it from where it is in the tree
-            lines += ["", f'[node name="{s["name"]}_place" type="RemoteTransform2D" parent="{bone}"]', *place]
-            lines.append(f'remote_path = NodePath("{_relative(f"{bone}/{s["name"]}_place", here)}")')
+            lines += [
+                "",
+                f'[node name="{s["name"]}_place" type="RemoteTransform2D" parent="{bone}"]',
+                *place,
+            ]
+            lines.append(
+                f'remote_path = NodePath("{_relative(f"{bone}/{s['name']}_place", here)}")'
+            )
         else:
             lines += place
         lines.append("")
     if animations:
         first = next((a for a in animations if rig["animations"][a].get("loop")), animations[0])
-        lines += ['[node name="AnimationPlayer" type="AnimationPlayer" parent="."]', "libraries = {"]
+        lines += [
+            '[node name="AnimationPlayer" type="AnimationPlayer" parent="."]',
+            "libraries = {",
+        ]
         lines += ['&"": SubResource("AnimationLibrary_1")', "}", f'autoplay = &"{first}"', ""]
     return "\n".join(lines)
 
@@ -188,12 +232,20 @@ def _animation(rig: dict, name: str, tex: dict[str, str]) -> list[str]:
     for bone in dict.fromkeys(b for a in every for b in a.get("bones", {})):
         mine = an.get("bones", {}).get(bone, {})
         path = _path(rig, bone)
-        for timeline in [t for t in ("translate", "rotate", "scale") if any(t in a.get("bones", {}).get(bone, {}) for a in every)]:
+        for timeline in [
+            t
+            for t in ("translate", "rotate", "scale")
+            if any(t in a.get("bones", {}).get(bone, {}) for a in every)
+        ]:
             at, ps = (times, poses) if timeline in mine else ([0.0], poses[:1])
             if timeline == "translate":
-                lines += _track(i, f"{path}:position", at, [_v2(p[bone][0], -p[bone][1]) for p in ps])
+                lines += _track(
+                    i, f"{path}:position", at, [_v2(p[bone][0], -p[bone][1]) for p in ps]
+                )
             elif timeline == "rotate":
-                lines += _track(i, f"{path}:rotation", at, [_f(-math.radians(p[bone][2])) for p in ps])
+                lines += _track(
+                    i, f"{path}:rotation", at, [_f(-math.radians(p[bone][2])) for p in ps]
+                )
             else:
                 lines += _track(i, f"{path}:scale", at, [_v2(p[bone][3], p[bone][4]) for p in ps])
             i += 1
@@ -203,15 +255,22 @@ def _animation(rig: dict, name: str, tex: dict[str, str]) -> list[str]:
         colours = [_color(_rig2d.slot_color(rig, name, slots[slot], t)) for t in at]
         lines += _track(i, f"{_slot_path(rig, slot, clipped)}:modulate", at, colours)
         i += 1
-    for slot in rig["slots"]:  # a sequence: its frame from each change on (every 1 / fps s), held (discrete)
+    for slot in rig[
+        "slots"
+    ]:  # a sequence: its frame from each change on (every 1 / fps s), held (discrete)
         a = rig.get("attachments", {}).get(slot["name"], {}).get(slot.get("attachment") or "", {})
         if seq := a.get("sequence"):
             steps = [k / seq["fps"] for k in range(int(an["duration"] * seq["fps"] + 0.0001) + 1)]
             values = [f'SubResource("{tex[_rig2d.image_at(a, name, t)]}")' for t in steps]
-            lines += _track(i, f"{_slot_path(rig, slot['name'], clipped)}:texture", steps, values, update=1)
+            lines += _track(
+                i, f"{_slot_path(rig, slot['name'], clipped)}:texture", steps, values, update=1
+            )
             i += 1
     if events := an.get("events"):  # the root's signal, called at each event's time
-        calls = [f'{{\n"args": [&"rig_event", &"{e["name"]}"],\n"method": &"emit_signal"\n}}' for e in events]
+        calls = [
+            f'{{\n"args": [&"rig_event", &"{e["name"]}"],\n"method": &"emit_signal"\n}}'
+            for e in events
+        ]
         lines += [
             f'tracks/{i}/type = "method"',
             f"tracks/{i}/imported = false",

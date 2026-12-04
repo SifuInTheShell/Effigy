@@ -193,11 +193,16 @@ def godot_tileset(tile_file: str, w: int, h: int) -> str:
     )
 
 
-TERRAIN_COLOURS = ("Color(0.25, 0.6, 0.25, 1)", "Color(0.6, 0.4, 0.2, 1)")  # how Godot's editor marks them
+TERRAIN_COLOURS = (
+    "Color(0.25, 0.6, 0.25, 1)",
+    "Color(0.6, 0.4, 0.2, 1)",
+)  # how Godot's editor marks them
 CORNER_BITS = ("top_left_corner", "top_right_corner", "bottom_left_corner", "bottom_right_corner")
 
 
-def godot_terrain_tileset(file: str, size: int, names: list[str], tiles: list[dict], empty: bool) -> str:
+def godot_terrain_tileset(
+    file: str, size: int, names: list[str], tiles: list[dict], empty: bool
+) -> str:
     """Research 21's 2D-5: a Godot 4 `TileSet` .tres whose terrain set 0 is in Match Corners mode (1) with two
     terrains, every tile of the 4 x 4 atlas `file` carrying its four corner bits (0 the first terrain, 1 the
     second) and as its own terrain the one most of its corners have. `empty`: the second terrain is nothing (an edge
@@ -219,7 +224,10 @@ def godot_terrain_tileset(file: str, size: int, names: list[str], tiles: list[di
             lines.append(f"{at}/terrains_peering_bit/{name} = {-1 if empty and bit else bit}")
     lines += ["", "[resource]", f"tile_size = Vector2i({size}, {size})", "terrain_set_0/mode = 1"]
     for k, name in enumerate(names[:1] if empty else names):
-        lines += [f'terrain_set_0/terrain_{k}/name = "{_gd(name)}"', f"terrain_set_0/terrain_{k}/color = {TERRAIN_COLOURS[k]}"]
+        lines += [
+            f'terrain_set_0/terrain_{k}/name = "{_gd(name)}"',
+            f"terrain_set_0/terrain_{k}/color = {TERRAIN_COLOURS[k]}",
+        ]
     return "\n".join([*lines, 'sources/0 = SubResource("TileSetAtlasSource_0")', ""])
 
 
@@ -232,7 +240,11 @@ the 16 tiles whose corners match its neighbours (Match Corners), so the border b
 """
 
 
-AXIS_STRETCH = {"stretch": 0, "tile": 1, "tile_fit": 2}  # NinePatchRect's and StyleBoxTexture's AxisStretchMode
+AXIS_STRETCH = {
+    "stretch": 0,
+    "tile": 1,
+    "tile_fit": 2,
+}  # NinePatchRect's and StyleBoxTexture's AxisStretchMode
 SIDES = ("left", "top", "right", "bottom")
 
 
@@ -242,7 +254,7 @@ def godot_nine_patch(node: str, file: str, data: dict) -> str:
     w, h = data["size"]
     mode = AXIS_STRETCH[data["stretch"]]
     lines = [
-        '[gd_scene load_steps=2 format=3]',
+        "[gd_scene load_steps=2 format=3]",
         "",
         f'[ext_resource type="Texture2D" path="{file}" id="1_panel"]',
         "",

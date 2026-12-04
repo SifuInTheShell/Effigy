@@ -36,7 +36,13 @@ def _version(root, name, picture, step="concepts", pad=8):
     canvas = np.zeros((picture.shape[0] + 2 * pad, picture.shape[1] + 2 * pad, 4), np.uint8)
     canvas[pad:-pad, pad:-pad] = picture
     Image.fromarray(canvas).save(d / "image.png")
-    meta = {"version": name, "asset_id": "panel", "step": step, "licenses": [], "outputs": {"image": "image.png"}}
+    meta = {
+        "version": name,
+        "asset_id": "panel",
+        "step": step,
+        "licenses": [],
+        "outputs": {"image": "image.png"},
+    }
     (d / "meta.json").write_text(json.dumps(meta))
     return d
 
@@ -59,8 +65,17 @@ def test_drawn_at_three_sizes_it_keeps_its_corners(stretch):
         out = np.asarray(nineslice.draw(panel, m, size, stretch))
         a = np.asarray(panel)
         assert out.shape[:2] == size[::-1]
-        for ys, xs in (((0, c), (0, c)), ((0, c), (-c, None)), ((-c, None), (0, c)), ((-c, None), (-c, None))):
-            assert np.array_equal(out[slice(*ys), slice(*xs)], a[slice(*ys), slice(*xs)]), (size, ys, xs)
+        for ys, xs in (
+            ((0, c), (0, c)),
+            ((0, c), (-c, None)),
+            ((-c, None), (0, c)),
+            ((-c, None), (-c, None)),
+        ):
+            assert np.array_equal(out[slice(*ys), slice(*xs)], a[slice(*ys), slice(*xs)]), (
+                size,
+                ys,
+                xs,
+            )
         assert tuple(out[size[1] // 2, size[0] // 2]) == INSIDE  # the middle stays flat
         assert tuple(out[2, size[0] // 2]) == FRAME  # the top edge stays the border
     small = nineslice.draw(panel, m, (4, 4))  # never under its margins
@@ -72,14 +87,28 @@ def test_step_writes_the_panel_and_takes_given_margins(tmp_path):
     out = tmp_path / "020_nineslice"
     out.mkdir()
     r = nineslice.run("run", str(src), str(out), {})
-    assert r["outputs"] == {"panel": "panel.png", "data": "nineslice.json", "preview": "preview.png", "report": "report.json"}
+    assert r["outputs"] == {
+        "panel": "panel.png",
+        "data": "nineslice.json",
+        "preview": "preview.png",
+        "report": "report.json",
+    }
     assert Image.open(out / "panel.png").size == (W, H)  # trimmed to what is opaque
     data = json.loads((out / "nineslice.json").read_text())
-    assert data["margins"]["left"] == CORNER and data["stretch"] == "stretch" and not data["pixel_art"]
-    assert r["metrics"]["found"] == "alike" and r["metrics"]["least_size"] == [2 * CORNER, 2 * CORNER]
+    assert (
+        data["margins"]["left"] == CORNER and data["stretch"] == "stretch" and not data["pixel_art"]
+    )
+    assert r["metrics"]["found"] == "alike" and r["metrics"]["least_size"] == [
+        2 * CORNER,
+        2 * CORNER,
+    ]
     given = {"left": 12, "top": 11, "right": 12, "bottom": 11}
     r = nineslice.run("run", str(src), str(out), {"margins": given, "stretch": "tile"})
-    assert r["metrics"]["margins"] == given and r["metrics"]["found"] == "given" and r["metrics"]["stretch"] == "tile"
+    assert (
+        r["metrics"]["margins"] == given
+        and r["metrics"]["found"] == "given"
+        and r["metrics"]["stretch"] == "tile"
+    )
     for bad in (
         {"margins": {"left": 40, "top": 1, "right": 40, "bottom": 1}},  # no middle left
         {"margins": {"left": 1}},
@@ -97,19 +126,37 @@ def test_godot_and_unreal_exports_carry_the_margins(tmp_path):
     made = tmp_path / "a" / "020_nineslice"
     made.mkdir()
     r = nineslice.run("run", str(src), str(made), {})
-    meta = {"version": "020_nineslice", "asset_id": "menu frame", "step": "nineslice", "licenses": [], "outputs": r["outputs"]}
+    meta = {
+        "version": "020_nineslice",
+        "asset_id": "menu frame",
+        "step": "nineslice",
+        "licenses": [],
+        "outputs": r["outputs"],
+    }
     (made / "meta.json").write_text(json.dumps(meta))
     out = tmp_path / "out"
     out.mkdir()
     files = export.run("run", str(made), str(out), {"profile": "godot-2d"})["outputs"]
-    assert {"menu frame.png", "menu frame.tscn", "menu frame_style.tres", "README.txt"} <= set(files)
+    assert {"menu frame.png", "menu frame.tscn", "menu frame_style.tres", "README.txt"} <= set(
+        files
+    )
     scene = (out / "godot-2d" / "menu frame.tscn").read_text()
-    assert '[node name="menu_frame" type="NinePatchRect"]' in scene and "patch_margin_left = 10" in scene
-    assert "texture_filter = 1" in scene and "axis_stretch_horizontal = 0" in scene  # pixel art, stretched
+    assert (
+        '[node name="menu_frame" type="NinePatchRect"]' in scene
+        and "patch_margin_left = 10" in scene
+    )
+    assert (
+        "texture_filter = 1" in scene and "axis_stretch_horizontal = 0" in scene
+    )  # pixel art, stretched
     style = (out / "godot-2d" / "menu frame_style.tres").read_text()
-    assert '[gd_resource type="StyleBoxTexture"' in style and "texture_margin_bottom = 10.0" in style
+    assert (
+        '[gd_resource type="StyleBoxTexture"' in style and "texture_margin_bottom = 10.0" in style
+    )
     export.run("run", str(made), str(out), {"profile": "unreal-2d"})
     sliced = json.loads((out / "unreal-2d" / "menu frame.nineslice.json").read_text())
     assert sliced["margins_px"]["top"] == 10 and sliced["margins_uv"] == {
-        "left": round(10 / W, 4), "top": round(10 / H, 4), "right": round(10 / W, 4), "bottom": round(10 / H, 4)
+        "left": round(10 / W, 4),
+        "top": round(10 / H, 4),
+        "right": round(10 / W, 4),
+        "bottom": round(10 / H, 4),
     }

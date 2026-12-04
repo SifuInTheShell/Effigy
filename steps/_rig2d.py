@@ -25,6 +25,7 @@ The model (`"rig2d": 1`; y up, pixels, the origin at the asset's anchor):
 - `size` [w, h] (the art's box, for previews), `meta` (kind, template, source version, params).
 """
 
+import itertools
 import math
 
 BLENDS = ("normal", "additive", "multiply", "screen")
@@ -63,17 +64,26 @@ def validate(rig: dict) -> list[str]:
             errors.append(f"slot {s['name']}: no attachment {s['attachment']!r}")
         for a in attachments.get(s.get("name"), {}).values():
             if a.get("type", "region") == "clipping" and (
-                len(a.get("vertices", [])) < 3 or a.get("end") not in names[names.index(s["name"]) + 1 :]
+                len(a.get("vertices", [])) < 3
+                or a.get("end") not in names[names.index(s["name"]) + 1 :]
             ):
-                errors.append(f"slot {s['name']}: a clipping polygon has 3 corners or more and ends at a later slot")
+                errors.append(
+                    f"slot {s['name']}: a clipping polygon has 3 corners or more and ends at a later slot"
+                )
             if "sequence" in a and not _sequence_ok(a):
-                errors.append(f"slot {s['name']}: a sequence's frames named <name>00, <name>01, ... (at most 100), the "
-                              f"first its image, fps over 0, mode one of {MODES}, start one of its frames")
+                errors.append(
+                    f"slot {s['name']}: a sequence's frames named <name>00, <name>01, ... (at most 100), the "
+                    f"first its image, fps over 0, mode one of {MODES}, start one of its frames"
+                )
     for name, a in rig.get("animations", {}).items():
         if not a.get("duration", 0) > 0:
             errors.append(f"animation {name}: a duration over 0")
-        tracks = [(f"bone {b}", t, keys) for b, tl in a.get("bones", {}).items() for t, keys in tl.items()]
-        tracks += [(f"slot {s}", t, keys) for s, tl in a.get("slots", {}).items() for t, keys in tl.items()]
+        tracks = [
+            (f"bone {b}", t, keys) for b, tl in a.get("bones", {}).items() for t, keys in tl.items()
+        ]
+        tracks += [
+            (f"slot {s}", t, keys) for s, tl in a.get("slots", {}).items() for t, keys in tl.items()
+        ]
         times = [e.get("time", -1) for e in a.get("events", [])]
         if times != sorted(times) or not all(0 <= t <= a.get("duration", 0) for t in times):
             errors.append(f"animation {name}: events in time order, within its duration")
@@ -82,11 +92,15 @@ def validate(rig: dict) -> list[str]:
         for owner, timeline, keys in tracks:
             times = [k["time"] for k in keys]
             if not keys or times != sorted(times) or len(set(times)) != len(times):
-                errors.append(f"animation {name}, {owner} {timeline}: keys in time order, each time once")
+                errors.append(
+                    f"animation {name}, {owner} {timeline}: keys in time order, each time once"
+                )
             for k in keys:
                 c = k.get("curve", "linear")
                 if not (c in ("linear", "stepped") or (isinstance(c, list) and len(c) == 4)):
-                    errors.append(f"animation {name}, {owner} {timeline}: a curve is linear, stepped or 4 numbers")
+                    errors.append(
+                        f"animation {name}, {owner} {timeline}: a curve is linear, stepped or 4 numbers"
+                    )
                 if isinstance(c, list) and not (0 <= c[0] <= 1 and 0 <= c[2] <= 1):
                     errors.append(f"animation {name}, {owner} {timeline}: a curve's x within 0-1")
     return errors
@@ -112,7 +126,9 @@ def images(rig: dict) -> list[str]:
     out: set[str] = set()
     for atts in rig.get("attachments", {}).values():
         for a in atts.values():
-            out |= set(a.get("sequence", {}).get("frames", [])) | ({a["image"]} if "image" in a else set())
+            out |= set(a.get("sequence", {}).get("frames", [])) | (
+                {a["image"]} if "image" in a else set()
+            )
     return sorted(out)
 
 
@@ -133,7 +149,11 @@ def frame(seq: dict, animation: str | None, t: float) -> int:
 
 def image_at(a: dict, animation: str | None, t: float) -> str:
     """The picture a region shows at time `t` of a clip: its sequence's frame, or its image."""
-    return a["sequence"]["frames"][frame(a["sequence"], animation, t)] if "sequence" in a else a["image"]
+    return (
+        a["sequence"]["frames"][frame(a["sequence"], animation, t)]
+        if "sequence" in a
+        else a["image"]
+    )
 
 
 def bezier(c: list[float], s: float) -> float:
@@ -152,7 +172,7 @@ def value_at(keys: list[dict], t: float):
     """A timeline's value at time `t` (a number or a list, as its keys hold)."""
     if t <= keys[0]["time"]:
         return keys[0]["value"]
-    for a, b in zip(keys, keys[1:]):
+    for a, b in itertools.pairwise(keys):
         if t < b["time"]:
             s = (t - a["time"]) / (b["time"] - a["time"])
             curve = a.get("curve", "linear")
@@ -165,7 +185,9 @@ def value_at(keys: list[dict], t: float):
     return keys[-1]["value"]
 
 
-def local_pose(rig: dict, animation: str | None, t: float) -> dict[str, tuple[float, float, float, float, float]]:
+def local_pose(
+    rig: dict, animation: str | None, t: float
+) -> dict[str, tuple[float, float, float, float, float]]:
     """Every bone's local (x, y, rotation, scale_x, scale_y) at time `t` of `animation` (None: the setup pose)."""
     timelines = rig["animations"][animation].get("bones", {}) if animation else {}
     pose = {}
@@ -196,7 +218,14 @@ def compose(p: tuple[float, ...], q: tuple[float, ...]) -> tuple[float, ...]:
     """p · q (q first)."""
     a, b, c, d, tx, ty = p
     e, f, g, h, ux, uy = q
-    return (a * e + b * g, a * f + b * h, c * e + d * g, c * f + d * h, a * ux + b * uy + tx, c * ux + d * uy + ty)
+    return (
+        a * e + b * g,
+        a * f + b * h,
+        c * e + d * g,
+        c * f + d * h,
+        a * ux + b * uy + tx,
+        c * ux + d * uy + ty,
+    )
 
 
 def world(rig: dict, pose: dict) -> dict[str, tuple[float, ...]]:
@@ -210,12 +239,21 @@ def world(rig: dict, pose: dict) -> dict[str, tuple[float, ...]]:
 
 def slot_color(rig: dict, animation: str | None, slot: dict, t: float) -> list[float]:
     """A slot's colour at time `t` of `animation` (its setup colour where no timeline drives it)."""
-    keys = (rig["animations"][animation].get("slots", {}).get(slot["name"], {}).get("color")) if animation else None
+    keys = (
+        (rig["animations"][animation].get("slots", {}).get(slot["name"], {}).get("color"))
+        if animation
+        else None
+    )
     return list(value_at(keys, t)) if keys else list(slot.get("color", [1.0, 1.0, 1.0, 1.0]))
 
 
 def render(
-    rig: dict, pictures: dict, animation: str | None, t: float, size: tuple[int, int], origin: tuple[float, float],
+    rig: dict,
+    pictures: dict,
+    animation: str | None,
+    t: float,
+    size: tuple[int, int],
+    origin: tuple[float, float],
     nearest: bool = False,
     zoom: float = 1.0,
 ):
@@ -230,12 +268,17 @@ def render(
     bones = world(rig, local_pose(rig, animation, t))
     canvas = np.zeros((size[1], size[0], 4), np.float32)
     z = zoom
-    to_world = np.array([[1 / z, 0, -origin[0] / z], [0, -1 / z, origin[1] / z], [0, 0, 1]], np.float64)
+    to_world = np.array(
+        [[1 / z, 0, -origin[0] / z], [0, -1 / z, origin[1] / z], [0, 0, 1]], np.float64
+    )
 
     def m3(m):
         return np.array([[m[0], m[1], m[4]], [m[2], m[3], m[5]], [0, 0, 1]], np.float64)
 
-    clip, clip_end = None, None  # the mask (H x W x 1, 0-1) a clipping slot set, and the slot it ends at
+    clip, clip_end = (
+        None,
+        None,
+    )  # the mask (H x W x 1, 0-1) a clipping slot set, and the slot it ends at
     for s in rig["slots"]:
         a = rig.get("attachments", {}).get(s["name"], {}).get(s.get("attachment") or "")
         color = slot_color(rig, animation, s, t)
@@ -246,17 +289,23 @@ def render(
             ImageDraw.Draw(mask).polygon(corners, fill=255)
             clip, clip_end = np.asarray(mask, np.float32)[..., None] / 255, a["end"]
             continue
-        if not a or color[3] <= 0 or abs(np.linalg.det(m3(bones[s["bone"]]))) < 1e-12:  # clear, or scaled to nothing
+        if (
+            not a or color[3] <= 0 or abs(np.linalg.det(m3(bones[s["bone"]]))) < 1e-12
+        ):  # clear, or scaled to nothing
             if s["name"] == clip_end:
                 clip = clip_end = None
             continue
         pic = pictures[image_at(a, animation, t)]
-        to_image = np.array([[z, 0, a["width"] * z / 2], [0, -z, a["height"] * z / 2], [0, 0, 1]], np.float64)
+        to_image = np.array(
+            [[z, 0, a["width"] * z / 2], [0, -z, a["height"] * z / 2], [0, 0, 1]], np.float64
+        )
         place = m3(matrix(a.get("x", 0), a.get("y", 0), a.get("rotation", 0), 1, 1))
         t3 = to_image @ np.linalg.inv(place) @ np.linalg.inv(m3(bones[s["bone"]])) @ to_world
         pic = pic.resize((max(1, round(a["width"] * z)), max(1, round(a["height"] * z))))
         mode = Image.Resampling.NEAREST if nearest else Image.Resampling.BILINEAR
-        layer = np.asarray(pic.transform(size, Image.Transform.AFFINE, tuple(t3[:2].ravel()), mode), np.float32)
+        layer = np.asarray(
+            pic.transform(size, Image.Transform.AFFINE, tuple(t3[:2].ravel()), mode), np.float32
+        )
         layer = layer / 255 * np.array(color, np.float32)
         alpha = layer[..., 3:4] if clip is None else layer[..., 3:4] * clip
         if s["name"] == clip_end:
