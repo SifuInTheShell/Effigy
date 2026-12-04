@@ -184,17 +184,17 @@ ran there with the system Python (numpy, Pillow, pytest; trimesh and scipy stubb
 `sp4-effects`. What each one built:
 IMPLEMENTATION "The 2D track".
 
-- [ ] `git switch sp4-sequences`, `uv run ruff format .` (much of it was written without the formatter),
+- [x] `git switch sp4-sequences`, `uv run ruff format .` (much of it was written without the formatter),
   `uv run ruff check .`; commit the formatting.
-- [ ] `uv run pytest tests/test_atlas.py tests/test_export_2d.py tests/test_tileset.py tests/test_rig2d.py
+- [x] `uv run pytest tests/test_atlas.py tests/test_export_2d.py tests/test_tileset.py tests/test_rig2d.py
   tests/test_nineslice.py tests/test_kits.py tests/test_brief.py tests/test_mcp_server.py`, then the whole suite.
-- [ ] The Godot harness with the shine too (OpenCV is there): `EFFIGY_GODOT=<your Godot 4 binary> uv run pytest
+- [x] The Godot harness with the shine too (OpenCV is there): `EFFIGY_GODOT=<your Godot 4 binary> uv run pytest
   tests/test_godot_rig.py` (it ran on the WSL laptop without the shine: Godot 4.8 beta 3, headless).
-- [ ] `ui/`: the build and the Playwright smoke tests (the 2D stages, the atlas, the nine-slice panel, the kit, the
+- [x] `ui/`: the build and the Playwright smoke tests (the 2D stages, the atlas, the nine-slice panel, the kit, the
   win effect).
 - [ ] A kit: New asset → A 2D picture or sprite → A set drawn alike, three icons with pixel art on: three assets in
   the folder, drawn alike; select them in the Library and pack one atlas.
-- [ ] A UI panel: a picture of kind UI panel, then Parts → Nine-slice panel: the magenta lines on the border's inner
+- [x] A UI panel: a picture of kind UI panel, then Parts → Nine-slice panel: the magenta lines on the border's inner
   edge; export godot-2d: in Godot the NinePatchRect keeps its corners when resized; the StyleBoxTexture on a Button.
 - [ ] Two seamless tiles → Tile transitions → export godot-2d: paint in terrain mode.
 - [ ] Godot 4 (godot-skeleton2d): a symbol playing win and shine (the band only inside the outline: a Polygon2D with
@@ -208,4 +208,18 @@ IMPLEMENTATION "The 2D track".
   the pixel editor, 6-8 frames) → Skeletal clips: the body plays the frames while idle and win move it. Spine 4.2:
   the sparkles and the flame are sequence attachments (Import Data finds sparkle_00..07, body_00..); Godot: the
   frames change on time.
-- [ ] What fails goes into its milestone's note in IMPLEMENTATION "The 2D track".
+- [x] What fails goes into its milestone's note in IMPLEMENTATION "The 2D track".
+
+**Results, 2026-12-04 (the laptop, Godot 4.7.1, the GPU busy elsewhere: CPU steps only).** Format and lint: 18 files
+formatted, 4 lint fixes. pytest: 608 passed (3 torch-only tests fail in the base venv, as on main). Godot harness 2 of 2.
+Playwright 127 of 127, after fixing: the nine-slice and skeletal forms sent `key: "image_0"` for a version without it
+(the step refused it), the MCP labels of the four new steps, three stale tests. In the app, with uploaded pictures:
+nine-slice (margins 21 px on a 256 px panel; Godot: corners kept from 580 x 120 down to 50 x 50, the StyleBox on a
+Button), a win effect (rays, star burst), a symbol with eight clips (shine inside the outline, `ding` at 0.24 s on
+win, the rays' loop seamless: 30 degrees, one ray spacing, over 2 s), a stack of letters (each in turn), a pixel flame
+of 6 frames from the pixel editor (Godot: a frame every 0.1 s; Spine 4.2 JSON: sequence attachments body and
+sparkle), an atlas of two sheets (trimmed frames keep their 16 x 24 through AtlasTexture margins). Also fixed: Finish
+described a sprite sheet for a panel or tileset, and named a rig export by its raw id. Open: the kit, tile
+transitions and a background from layers (need Z-Image or MoGe on the GPU); Spine's Import Data (no Spine editor
+here). Notes: idle (2 s) is not a whole number of the flame's 0.6 s cycle, so its frames restart at the loop; Godot
+warns about each leaf Bone2D's length (cosmetic).
