@@ -189,10 +189,10 @@ and ruff included. What it is: IMPLEMENTATION "Flow models off the host" (C1) an
   ```
   New: `test_low_vram_decoder_matches_upstream`, `test_explicit_gemm_chunked_matches_the_gather` (CPU), and C1's
   `test_lazy_flow_models_stream_weights_onto_the_gpu_and_drop_them` (GPU).
-- [ ] **Three inputs.** In the app, Prepare `tests/fixtures/golden/crate.png` and `anvil.png` (the anvil OOMed on
+- [x] **Three inputs.** In the app, Prepare `tests/fixtures/golden/crate.png` and `anvil.png` (the anvil OOMed on
   AMD before patch 18's chunks) and a character (the viking's image). Each run below takes such a prep version's
   folder (`library\<asset>\<NNN_prep>`, holding `image_rgb.png`).
-- [ ] **How a run is made.** The app closed (no other GPU job), a `cmd` in the repo, one run at a time:
+- [x] **How a run is made.** The app closed (no other GPU job), a `cmd` in the repo, one run at a time:
   ```
   set PYTORCH_CUDA_ALLOC_CONF=backend:cudaMallocAsync
   set EFFIGY_MODELS=<the models folder Setup shows>
@@ -208,14 +208,14 @@ and ruff included. What it is: IMPLEMENTATION "Flow models off the host" (C1) an
   printed is the result: record `low_vram`, `peak_vram_gb`, `peak_reserved_gb`, `seconds_sample`, `voxels`,
   `faces_hi`, and the whole card's peak from a second window:
   `nvidia-smi --query-gpu=memory.used --format=csv,noheader -lms 500`.
-- [ ] **Fast on an 8 GB budget**, each of the three inputs, seed 7:
+- [x] **Fast on an 8 GB budget**, each of the three inputs, seed 7:
   1. the whole card, `EFFIGY_LOW_VRAM=0`: the baseline (phase0: 8.1 GB allocated, 9.0 reserved);
   2. budget 6.7, `decoder`;
   3. budget 6.7, `1`. **Pass:** no out-of-memory, `peak_reserved_gb` ≤ 6.5, the whole card ≤ 8 GB.
   Then 1 against 3: `voxels` equal, `faces_hi` within 0.1 %, the two `hi.glb` side by side with no new holes or
   dents; `seconds_sample` 3 over 1 is the slowdown an 8 GB card pays. If 3 runs out of memory, the message names
   the allocation: in a conv's neighbour map → M75 next; elsewhere, say where.
-- [ ] **Faithful** (Pixal3D), the crate and the character: the whole card with `0` and with `1` (does its decode
+- [x] **Faithful** (Pixal3D), the crate and the character: the whole card with `0` and with `1` (does its decode
   drop?); budget 10.7 with `1` (a 12 GB card); at 1536 on the whole card with `1` (does `faithful-hd` fit 16 GB
   now?).
 - [ ] **Texture** once: the app's Retexture on a UV-mapped version with `EFFIGY_LOW_VRAM=1` set before starting
@@ -225,3 +225,14 @@ and ruff included. What it is: IMPLEMENTATION "Flow models off the host" (C1) an
   cache) the first generate's time against a second one.
 - [ ] **Record** it all in a new `docs/bench/m73-m74.md` (the inputs, the numbers per run, what was seen). The
   next step is M77: the patched peaks into `server/presets.py`, so Setup offers Fast on an 8 GB card.
+
+**Results, 2026-12-04** (`docs/bench/m73-m74.md`):
+- **Fast on 8 GB:** passes on the anvil and the character, but not on the crate. With `decoder`, the crate runs out
+  of memory, and the message names no allocation. With `1`, it reserves 6.88 GB and puts 9.6 GB on the whole card.
+- **The budget** caps what torch allocates, not what it reserves; about 2.7 GB lands on the card outside torch's
+  count.
+- **Fast's slowdown:** none. The meshes match the baseline within run-to-run noise.
+- **Faithful's peak:** 9.2 GB allocated and 12.5 GB reserved, with low VRAM on or off.
+- **`faithful-hd`:** allocates 18.7 GB, so it spills past 16 GB.
+- **Still open:** Texture, C1, and the full `uv run pytest`. Before M77: the crate's out-of-memory and the memory
+  outside torch's count.
