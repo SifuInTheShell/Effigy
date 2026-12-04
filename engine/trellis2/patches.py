@@ -299,8 +299,12 @@ def chunk_explicit_gemm() -> None:
 # Research 19 (8 GB cards): on when this run's budget is below the pipeline's measured peak (steps/trellis2.py),
 # off on cards that fit it (the blocks cost time). Per run: a resident worker's budget changes per request.
 LOW_VRAM = False
-DECODE_CHUNK = 128 * 2**20  # bytes: a block of rows' widest temporary (the ConvNeXt MLP's 4x hidden layer)
-PARK = 256 * 2**20  # bytes: a skip branch larger than this waits on the CPU while the block's convs run
+DECODE_CHUNK = (
+    128 * 2**20
+)  # bytes: a block of rows' widest temporary (the ConvNeXt MLP's 4x hidden layer)
+PARK = (
+    256 * 2**20
+)  # bytes: a skip branch larger than this waits on the CPU while the block's convs run
 
 
 def set_low_vram(on: bool, package: str, gemm: bool = True) -> None:
@@ -444,3 +448,113 @@ def chunked_decoder(package: str) -> None:
 
         patched.effigy_low_vram = True
         setattr(cls, name, patched)
+
+
+# --- 13. no random init before load_state_dict ----------------------------------------------------
+
+
+@contextlib.contextmanager
+def no_random_init():
+    """torch.nn.init's in-place initialisers become no-ops (Linear/Conv/LayerNorm reset through them)."""
+    import torch
+
+    names = [n for n in dir(torch.nn.init) if n.endswith("_") and not n.startswith("_")]
+    saved = {n: getattr(torch.nn.init, n) for n in names}
+    for n in names:
+        setattr(torch.nn.init, n, lambda tensor, *_, **__: tensor)
+    try:
+        yield
+    finally:
+        for n, f in saved.items():
+            setattr(torch.nn.init, n, f)
+
+
+def skip_random_init(models_module) -> None:
+    """Upstream builds each model in fp32 with random init, then loads every weight over it (strict=False;
+    only the computed `rope_phases` buffer is absent from the checkpoints): ~11 s per 1.3B model wasted."""
+    if getattr(models_module.from_pretrained, "effigy_patched", False):
+        return
+    load = models_module.from_pretrained
+
+    def from_pretrained(path, **kwargs):
+        with no_random_init():
+            return load(path, **kwargs)
+
+    from_pretrained.effigy_patched = True
+    models_module.from_pretrained = from_pretrained
+
+
+# --- 17. flow models off the host: built on the GPU at their stage, dropped after ----------------
+
+
+def lazy_flow_models(models_module) -> None:
+    """The 1.3B flow models (4-5 per pipeline, 2.7 GB each in bf16; Pixal3D ships them in fp32) are not kept
+    in host RAM. Each is built on the GPU once to keep the buffers its checkpoint lacks (`rope_phases`), then
+    left on the meta device. The pipelines' low-VRAM `.to(cuda)` streams its weights from the safetensors file
+    onto the GPU one tensor at a time; `.cpu()` drops them. Plain reads, not safetensors' mapping: on Windows
+    the mapping charges the whole file (5.5 GB for Pixal3D's) to commit while it is open."""
+    if getattr(models_module.from_pretrained, "effigy_lazy", False):
+        return
+    import json
+    import struct
+
+    import torch
+
+    load = models_module.from_pretrained
+
+    def from_pretrained(path, **kwargs):
+        cfg = json.loads(Path(f"{path}.json").read_text())
+        if not cfg["name"].endswith("FlowModel") or not Path(f"{path}.safetensors").is_file():
+            return load(path, **kwargs)
+        with torch.device("cuda"), no_random_init():
+            model = getattr(models_module, cfg["name"])(**cfg["args"], **kwargs)
+        file = Path(f"{path}.safetensors")
+        with file.open("rb") as f:
+            n = struct.unpack("<Q", f.read(8))[0]
+            header = json.loads(f.read(n))
+        header.pop("__metadata__", None)
+        keys = set(header)
+        # to_empty() leaves a weight the file lacks as whatever the GPU held: refuse, never generate from it
+        if missing := [k for k, _ in model.named_parameters() if k not in keys]:
+            raise RuntimeError(f"{file.name} lacks {len(missing)} weights, e.g. {missing[:3]}")
+        extra = {k: b.cpu() for k, b in model.named_buffers() if k not in keys}
+        model.to("meta")
+        torch.cuda.empty_cache()
+        to = model.to
+
+        def lazy_to(*args, **kw):
+            device = torch._C._nn._parse_to(*args, **kw)[0]
+            if device is None or device.type != "cuda":
+                return (
+                    to("meta") if device is not None and device.type == "cpu" else to(*args, **kw)
+                )
+            if next(model.parameters()).is_meta:
+                model.to_empty(device=device)
+                state = dict(model.named_parameters()) | dict(model.named_buffers())
+                with torch.no_grad(), file.open("rb") as f:
+                    for k in keys & state.keys():
+                        a, b = header[k]["data_offsets"]
+                        f.seek(8 + n + a)
+                        t = torch.frombuffer(
+                            bytearray(f.read(b - a)), dtype=DTYPES[header[k]["dtype"]]
+                        )
+                        state[k].copy_(t.view(header[k]["shape"]))
+                    for k, b in extra.items():
+                        state[k].copy_(b)
+            return to(*args, **kw)
+
+        model.to, model.cpu = lazy_to, lambda: lazy_to("cpu")
+        return model
+
+    DTYPES = {
+        "F32": torch.float32,
+        "BF16": torch.bfloat16,
+        "F16": torch.float16,
+        "C64": torch.complex64,
+        "I64": torch.int64,
+        "I32": torch.int32,
+        "BOOL": torch.bool,
+    }
+    from_pretrained.effigy_lazy = True
+    from_pretrained.effigy_patched = getattr(load, "effigy_patched", False)
+    models_module.from_pretrained = from_pretrained

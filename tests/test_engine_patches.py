@@ -179,9 +179,9 @@ def test_low_vram_decoder_matches_upstream(monkeypatch):
 
     monkeypatch.setattr(sp, "SparseConv3d", PointConv)
     torch.manual_seed(3)
-    shape = dict(model_channels=[32, 16, 8], latent_channels=4, num_blocks=[1, 2, 1])
-    shape |= dict(block_type=["SparseConvNeXtBlock3d"] * 3, block_args=[{}] * 3)
-    shape |= dict(up_block_type=["SparseResBlockC2S3d"] * 2)
+    shape = {"model_channels": [32, 16, 8], "latent_channels": 4, "num_blocks": [1, 2, 1]}
+    shape |= {"block_type": ["SparseConvNeXtBlock3d"] * 3, "block_args": [{}] * 3}
+    shape |= {"up_block_type": ["SparseResBlockC2S3d"] * 2}
     decoders = [vae.SparseUnetVaeDecoder(7, **shape).eval()]
     decoders.append(vae.SparseUnetVaeDecoder(6, pred_subdiv=False, **shape).eval())
     for d in decoders:
@@ -198,7 +198,9 @@ def test_low_vram_decoder_matches_upstream(monkeypatch):
     with torch.no_grad():
         want = decode()
         algo = config.FLEX_GEMM_ALGO
-        patches.set_low_vram(True, "trellis2", gemm=False)  # the decoder's part only: no FlexGEMM here
+        patches.set_low_vram(
+            True, "trellis2", gemm=False
+        )  # the decoder's part only: no FlexGEMM here
         try:
             assert config.FLEX_GEMM_ALGO == algo
             for chunk in (1, 4096, 2**30):  # one row, a few rows, all rows at a time
@@ -228,7 +230,9 @@ def test_explicit_gemm_chunked_matches_the_gather(monkeypatch):
     want = torch.einsum("nvc,ovc->no", gathered, weight.reshape(co, 27, ci))
     for chunk in (1, 27 * ci * 4 * 5, 2**30):  # 1 row, 5 rows, all rows a block
         monkeypatch.setattr(patches, "IM2COL_CHUNK", chunk)
-        cache = {"neighbor_map": nmap.clone()}  # FlexGEMM's is uint32: .long() copies; int64 is edited in place
+        cache = {
+            "neighbor_map": nmap.clone()
+        }  # FlexGEMM's is uint32: .long() copies; int64 is edited in place
         torch.testing.assert_close(patches.submconv_explicit_chunked(feats, cache, weight), want)
         got = patches.submconv_explicit_chunked(feats, {"neighbor_map": nmap.clone()}, weight, bias)
         torch.testing.assert_close(got, want + bias)
