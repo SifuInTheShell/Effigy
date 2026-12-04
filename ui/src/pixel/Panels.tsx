@@ -876,7 +876,7 @@ function NineSliceForm(props: { asset: string; version: Meta; versions: Meta[]; 
   const [margins, setMargins] = useState<Margins>(found ?? { left: 0, top: 0, right: 0, bottom: 0 });
   const [stretch, setStretch] = useState(String(v.metrics?.stretch ?? "auto"));
   const from = sliced ? v.parent : v.version; // slicing again reads the picture the panel came from
-  const key = sliced ? (v.params.key ? { key: v.params.key } : {}) : /^image_\d+$/.test(props.picked) ? { key: props.picked } : {};
+  const key = sliced ? (v.params.key ? { key: v.params.key } : {}) : v.outputs[props.picked] ? { key: props.picked } : {};
   const ok = SIDES.every((s) => Number.isInteger(margins[s]) && margins[s] >= 0);
   return (
     <section className="stack" id="nineslice">
@@ -1018,7 +1018,7 @@ function SkeletalForm(props: { asset: string; version: Meta; picked: string; cha
   const [replace, setReplace] = useState(false);
   const [intensity, setIntensity] = useState(0.5);
   const [size, setSize] = useState(256);
-  const key = /^image_\d+$/.test(props.picked) ? { key: props.picked } : {};
+  const key = props.version.outputs[props.picked] ? { key: props.picked } : {}; // the picked picture of a set, never a default this version lacks
   const toggle = (id: string, on: boolean) => setClips((c) => offered.map(([x]) => x).filter((x) => (x === id ? on : c.includes(x))));
   return (
     <section className="stack" id="skeletal">

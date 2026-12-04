@@ -3028,7 +3028,7 @@ test("New asset: a set drawn alike goes into one library folder, pixel art on on
   await page.goto("/#/new");
   await page.getByRole("button", { name: "A 2D picture or sprite" }).click();
   await page.getByRole("button", { name: "A set drawn alike" }).click();
-  await expect(page.getByLabel("Name (optional)")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Name (optional)" })).toHaveCount(0); // by role: the Import page's own Name field stays mounted, hidden
   await page.getByLabel("Subjects, one a line").fill("a sword\n\na shield\n");
   await expect(page.getByLabel("Library folder")).toHaveValue("Kits/Icons");
   await page.getByLabel("Library folder").fill("Kits/Weapons");
@@ -3129,7 +3129,7 @@ test("2D workspace: pick a picture, pixelize it, play the sheet, recolour from i
   expect(posted[0]).toEqual(["pixelize", { key: "image_1", height_px: 64, colors: 16, dither: "none", outline: "darkest", method: "dominant", alpha_cut: 0.5 }]);
   // the result: a sheet played at its own durations, whole-pixel zoom
   await expect(page).toHaveURL(/version=030_pixelize/);
-  await expect(page.locator(".stages [aria-current=step]")).toHaveText("Clean");
+  await expect(page.locator(".stages [aria-current=step]")).toHaveText("Animate"); // M71: the tab of the tool it asks for next (Animate it)
   // the 3D viewer's own time bar and Animation menu (one interface)
   await expect(page.getByRole("combobox", { name: "Animation" })).toContainText("Play: walk");
   await page.getByRole("group", { name: "Time" }).getByRole("button", { name: "Pause" }).click();

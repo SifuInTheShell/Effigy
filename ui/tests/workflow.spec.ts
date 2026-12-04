@@ -59,7 +59,11 @@ test("taskOf: every step of a generated character lands in one of the six tasks;
     two("pixelize", { op: "edit" }),
     two("validate"),
     two("export"),
-  ]).toEqual(["picture", "picture", "picture", "pixelize", "layers", "tiles", "edit", "finish", "finish"]);
+    two("tileset"),
+    two("nineslice"),
+    two("rig2d"),
+    two("clips2d"),
+  ]).toEqual(["picture", "picture", "picture", "clean", "parts", "parts", "animate", "finish", "finish", "parts", "parts", "animate", "animate"]); // research 21's 2D-1 stages
 });
 
 test("prepState: completed by a later check, active by the running job's input, historical by a later prepared checkpoint, else interrupted with the steps left", () => {
