@@ -24,6 +24,8 @@ import {
   sheetPick,
   EXPORTS,
   EXPORTS_2D,
+  EXPORTS_PANEL,
+  EXPORTS_TILESET,
   EXPORTS_RIG,
   FIGHT_PROMPTS,
   GATES,
@@ -2943,7 +2945,7 @@ function ToolBody(props: {
       const files = Object.values(v.outputs);
       const credits = (f: string) => /(CREDITS\.txt|LICENSES\.json)$/.test(f);
       const main = files.find((f) => !credits(f) && /\.(glb|fbx|obj|stl|usdz|3mf)$/i.test(f)) ?? files[0];
-      const dest = [...EXPORTS, ...EXPORTS_2D].find((e) => e.id === String(v.metrics?.profile ?? v.params?.profile));
+      const dest = [...EXPORTS, ...EXPORTS_2D, ...EXPORTS_RIG].find((e) => e.id === String(v.metrics?.profile ?? v.params?.profile));
       // the package is the folder: several files belong together (an FBX and its PNGs, an OBJ and its .mtl), so saving
       // them all is the main action; a lone GLB stays a download (UX-10)
       const many = files.filter((f) => !credits(f)).length > 1;
@@ -3452,7 +3454,7 @@ function Finish2D(props: { asset: string; version: Meta; versions: Meta[]; chain
   if (v.outputs.rig) return <ExportPanel key={`export-${v.version}`} asset={props.asset} mesh={v} chain={props.chain} profiles={EXPORTS_RIG} primary={props.primary !== false} />;
   // research 21's 2D-5: a terrain tileset checks its own joints when it is made (report.json); it exports as is
   // research 21's 2D-7: a nine-slice panel's margins are its check (its preview shows them); it exports as is
-  if (v.outputs.tileset || v.outputs.panel) return <ExportPanel key={`export-${v.version}`} asset={props.asset} mesh={v} chain={props.chain} profiles={EXPORTS_2D} primary={props.primary !== false} />;
+  if (v.outputs.tileset || v.outputs.panel) return <ExportPanel key={`export-${v.version}`} asset={props.asset} mesh={v} chain={props.chain} profiles={v.outputs.panel ? EXPORTS_PANEL : EXPORTS_TILESET} primary={props.primary !== false} />;
   const report = props.versions.filter((x) => x.step === "validate" && x.parent === v.version).at(-1);
   const tile = !!v.outputs.tile; // M54
   const layered = !!v.outputs.layers; // M55

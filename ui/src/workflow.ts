@@ -261,6 +261,31 @@ export const EXPORTS_2D: { id: string; name: string; what: string; next: string;
     next: "Enable Paper2D, import the .paper2dsprites, then select an animation's sprites and choose Create Flipbook.",
   },
 ];
+// research 21's 2D-7 and 2D-5: a nine-slice panel's and a terrain tileset's own files (steps/export.py), same ids
+export const EXPORTS_PANEL: typeof EXPORTS_2D = [
+  {
+    ...EXPORTS_2D[0],
+    what: "Saves the panel, a NinePatchRect scene and a StyleBoxTexture for buttons and panels: the corners stay as they are.",
+    next: "Copy the folder into your Godot project and drop the .tscn into a scene; README.txt says where the style goes.",
+  },
+  {
+    ...EXPORTS_2D[1],
+    what: "Saves the panel and its margins (in pixels and as fractions) for a UMG brush drawn as Box.",
+    next: "Import the .png as a UI texture and set the brush's margins as README.txt gives them.",
+  },
+];
+export const EXPORTS_TILESET: typeof EXPORTS_2D = [
+  {
+    ...EXPORTS_2D[0],
+    what: "Saves the 16 tiles and a TileSet with every tile's terrain corners, to paint in terrain mode.",
+    next: "Copy the folder into your Godot project, give a TileMapLayer the .tres and paint in terrain mode.",
+  },
+  {
+    ...EXPORTS_2D[1],
+    what: "Saves the 16 tiles and tileset.json with every tile's corners.",
+    next: "Enable Paper2D, import the .png and make a Tile Set from it as README.txt says.",
+  },
+];
 // research 20 SP1: a skeletal rig's destinations (steps/export.py's RIG_PROFILES)
 export const EXPORTS_RIG: typeof EXPORTS_2D = [
   {
