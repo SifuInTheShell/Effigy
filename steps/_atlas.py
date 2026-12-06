@@ -139,7 +139,9 @@ def write_set(
             godot.append({"frame": rect, "duration": ms, "page": p, "margin": margin})
         tags = data["meta"].get("frameTags", [])
         plain["assets"][asset] = {"frames": rows, "frameTags": tags}
-        tres = _engine2d.godot_sprite_frames({"frames": godot, "meta": data["meta"]}, files[:])
+        tres = _engine2d.godot_sprite_frames(
+            {"frames": godot, "meta": data["meta"]}, files[: len(pages)]
+        )
         (out / f"{asset}.tres").write_text(tres, encoding="utf-8")
         files.append(f"{asset}.tres")
     (out / f"{name}.json").write_text(json.dumps(plain, indent=1), encoding="utf-8")

@@ -79,6 +79,8 @@ def test_write_set_trims_packs_and_puts_frames_back_in_place(tmp_path):
     margins = re.findall(r"margin = Rect2\((\d+), (\d+), (\d+), (\d+)\)", tres)
     assert margins[0] == ("6", "10", "16", "12")  # at (6, 10) of its 24 x 32 frame: 8 + 16, 20 + 12
     assert 'path="level_0.png"' in tres and tres.count("AtlasTexture_") == 6  # 3 defined, 3 used
+    # bush.tres has its page only, not hero.tres written before it
+    assert (tmp_path / "bush.tres").read_text().count("ext_resource") == 1
     # an empty frame keeps one clear pixel
     blank = {"frames": [{"frame": {"x": 0, "y": 0, "w": 8, "h": 8}, "duration": 100}], "meta": {}}
     (tmp_path / "e").mkdir()

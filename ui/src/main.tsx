@@ -2945,7 +2945,9 @@ function ToolBody(props: {
       const files = Object.values(v.outputs);
       const credits = (f: string) => /(CREDITS\.txt|LICENSES\.json)$/.test(f);
       const main = files.find((f) => !credits(f) && /\.(glb|fbx|obj|stl|usdz|3mf)$/i.test(f)) ?? files[0];
-      const dest = [...EXPORTS, ...EXPORTS_2D, ...EXPORTS_RIG].find((e) => e.id === String(v.metrics?.profile ?? v.params?.profile));
+      const of = versions.find((x) => x.version === v.parent)?.outputs ?? {}; // a panel's or a tileset's godot-2d is not a sheet's
+      const own = of.panel ? EXPORTS_PANEL : of.tileset ? EXPORTS_TILESET : [];
+      const dest = [...own, ...EXPORTS, ...EXPORTS_2D, ...EXPORTS_RIG].find((e) => e.id === String(v.metrics?.profile ?? v.params?.profile));
       // the package is the folder: several files belong together (an FBX and its PNGs, an OBJ and its .mtl), so saving
       // them all is the main action; a lone GLB stays a download (UX-10)
       const many = files.filter((f) => !credits(f)).length > 1;
