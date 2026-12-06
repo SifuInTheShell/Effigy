@@ -397,7 +397,10 @@ def sheet_profile(
                 f"{name}.png", data["size"], data["names"], data["tiles"], empty
             )
             (out / f"{name}.tres").write_text(text, encoding="utf-8")
-            files.append(f"{name}.tres")
+            (out / f"{name}_dual_grid.gd").write_text(_engine2d.GODOT_DUAL_GRID, encoding="utf-8")
+            scene = _engine2d.godot_dual_grid_scene(name)
+            (out / f"{name}_terrain.tscn").write_text(scene, encoding="utf-8")
+            files += [f"{name}.tres", f"{name}_dual_grid.gd", f"{name}_terrain.tscn"]
             readme = _engine2d.GODOT_TERRAIN_README.format(
                 name=name, first=first, second=second, size=data["size"]
             )

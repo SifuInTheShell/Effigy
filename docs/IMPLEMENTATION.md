@@ -3314,6 +3314,18 @@ Research 21 (2026-12-03) plans the 2D side as a workflow of its own (2D-1 … 2D
       changes the shape but isn't clean either: notches, and 1 mismatch.
     - **Open, a decision:** another rule for a tile's own terrain, or a different way to paint (corner by corner,
       as the preview does). Not fixed on `sp4-sequences`.
+  - **The owner's decision, 2026-12-06: a dual grid (branch `2d-dual-grid`).**
+    - **What the export adds:** the godot-2d export of a tileset now also writes `<name>_dual_grid.gd` (a `@tool`
+      script) and `<name>_terrain.tscn`. You paint the plain terrains on its Map layer, the top-left tile for the
+      first terrain and the bottom-right one for the second.
+    - **How it draws:** the Tiles layer, half a tile up and left, draws every tile from the four Map cells around
+      its corner, the rule the 16 tiles were made for, so no corner can mismatch. It redraws on Map's `changed`,
+      in the editor and in a game, and hides Map when the game runs. An unpainted cell counts as the second terrain.
+    - **What stays:** the terrain set stays in the TileSet for Godot's own painter; the README says it can leave
+      mismatched corners.
+    - **Tests:** `tests/test_tileset.py` checks the files; `tests/test_godot_dual_grid.py` (headless Godot 4.7.1)
+      paints an irregular patch and finds all 63 tiles with their four corners right. Checked by eye with the
+      grass and dirt set: no hard cuts.
 - **2D-7 UI panels, part 1** (2026-12-03, `2d-nineslice`): `brief` category `ui` (a frame with a filled
   middle: the cut-out keeps it), `steps/nineslice.py` (LIGHT): the margins from the widest alike band of columns
   and rows (exact on a drawn frame), or for a painted border with grain where the flat middle ends, its edges

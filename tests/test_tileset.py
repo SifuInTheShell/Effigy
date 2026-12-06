@@ -101,6 +101,9 @@ def test_godot_tileset_has_every_corner_bit(tmp_path):
     out.mkdir()
     files = export.run("run", str(made), str(out), {"profile": "godot-2d"})["outputs"]
     assert {"ground.png", "ground.tres", "tileset.json", "README.txt"} <= set(files)
+    assert {"ground_dual_grid.gd", "ground_terrain.tscn"} <= set(files)  # the dual grid
+    scene = (out / "godot-2d" / "ground_terrain.tscn").read_text()
+    assert 'path="ground.tres"' in scene and 'map = NodePath("../Map")' in scene
     tres = (out / "godot-2d" / "ground.tres").read_text()
     assert "terrain_set_0/mode = 1" in tres and 'terrain_set_0/terrain_1/name = "dirt"' in tres
     assert tres.count("/terrains_peering_bit/") == 64  # 16 tiles, 4 corners

@@ -233,11 +233,89 @@ def godot_terrain_tileset(
 
 GODOT_TERRAIN_README = """{name}: a terrain tileset for Godot 4 (Effigy's godot-2d export)
 
-Copy this folder into your project. Add a TileMapLayer and set its Tile Set to {name}.tres. In the TileMap panel open
-Terrains, pick terrain set 0 and the terrain {first} or {second}, and paint: Godot picks, for every cell, the one of
-the 16 tiles whose corners match its neighbours (Match Corners), so the border between them runs where you paint.
+Copy this folder into your project and drop {name}_terrain.tscn into a scene. Select its Map layer and paint with
+two tiles of {name}.tres: the top-left one is {first}, the bottom-right one {second}. The Tiles layer, half a tile up
+and left, draws every tile from the four Map cells around its corner (a dual grid,
+{name}_dual_grid.gd; an unpainted cell counts as {second}), so wherever {first} meets {second} the matching one of the 16 transition tiles appears. It
+redraws as you paint, in the editor and when your game changes Map's cells; Map hides itself when the game runs.
+
+{name}.tres also carries terrain set 0 (Match Corners) for Godot's own terrain painter, but that painter fills cell
+by cell and can leave a corner that doesn't match its neighbour: the dual grid can't.
 {name}.png is the 4 x 4 atlas of {size} px tiles; tileset.json lists each tile's corners for other tools.
 """
+
+# Research 21's 2D-5, as the laptop's check asked (2026-12-06): Godot's terrain painter fills cell by cell and
+# leaves mismatched corners with a 16-tile corner set; a dual grid can't. Tile i's corners are bits 1, 2, 4, 8
+# (top left, top right, bottom left, bottom right), its place (i % 4, i // 4); the second terrain or nothing is 1.
+GODOT_DUAL_GRID = """@tool
+extends TileMapLayer
+## Effigy's dual grid: paint the map layer with the top-left tile (the first terrain) and the bottom-right one
+## (the second); this layer, half a tile up and left, draws each tile from the four map cells around its corner.
+
+@export var map: TileMapLayer:
+\tset(value):
+\t\tif map and map.changed.is_connected(_queue):
+\t\t\tmap.changed.disconnect(_queue)
+\t\tmap = value
+\t\tif map:
+\t\t\tmap.changed.connect(_queue)
+\t\t_queue()
+
+var _queued := false
+
+
+func _ready() -> void:
+\tif map and not Engine.is_editor_hint():
+\t\tmap.hide()
+\t_queue()
+
+
+func _queue() -> void:
+\tif not _queued:
+\t\t_queued = true
+\t\t_draw_tiles.call_deferred()
+
+
+func _draw_tiles() -> void:
+\t_queued = false
+\tif not map or not map.tile_set:
+\t\treturn
+\ttile_set = map.tile_set
+\tposition = map.position - Vector2(tile_set.tile_size) / 2
+\tclear()
+\tvar corners := {}
+\tfor cell in map.get_used_cells():
+\t\tfor step in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
+\t\t\tcorners[cell + step] = true
+\tfor at: Vector2i in corners:
+\t\tvar i := 0
+\t\tfor k in 4:
+\t\t\tif map.get_cell_atlas_coords(at + Vector2i((k & 1) - 1, (k >> 1) - 1)) != Vector2i.ZERO:
+\t\t\t\ti |= 1 << k
+\t\tset_cell(at, 0, Vector2i(i & 3, i >> 2))
+"""
+
+
+def godot_dual_grid_scene(name: str) -> str:
+    """The dual grid's scene: a Map layer to paint on and a Tiles layer running GODOT_DUAL_GRID over it."""
+    return "\n".join(
+        [
+            "[gd_scene load_steps=3 format=3]",
+            "",
+            f'[ext_resource type="TileSet" path="{name}.tres" id="1_set"]',
+            f'[ext_resource type="Script" path="{name}_dual_grid.gd" id="2_grid"]',
+            "",
+            f'[node name="{_gd(name)}" type="Node2D"]',
+            "",
+            '[node name="Map" type="TileMapLayer" parent="."]',
+            'tile_set = ExtResource("1_set")',
+            "",
+            '[node name="Tiles" type="TileMapLayer" parent="." node_paths=PackedStringArray("map")]',
+            'script = ExtResource("2_grid")',
+            'map = NodePath("../Map")',
+            "",
+        ]
+    )
 
 
 AXIS_STRETCH = {
