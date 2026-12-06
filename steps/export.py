@@ -349,6 +349,11 @@ def rig_profile(src: Path, outs: dict, out: Path, name: str, profile: str) -> li
         text += (_engine2d.SPINE_BESIDE if spine else _engine2d.GODOT_BESIDE).format(
             beside=" and ".join(beside)
         )
+    if scales := rig["meta"].get("scroll_scales"):  # SP3: a background's layers, far to near
+        text += (
+            f"\nThe layers' scroll scales, far to near, for your camera's own parallax: "
+            f"{', '.join(f'{s:g}' for s in scales)}.\n"
+        )
     (out / "README.txt").write_text(text, encoding="utf-8")
     return [*files, "README.txt"]
 

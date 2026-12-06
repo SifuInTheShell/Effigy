@@ -601,6 +601,18 @@ def test_a_background_sways_its_layers_by_depth_and_never_bares_an_edge(tmp_path
     )
     clips2d.run("run", str(out), str(again), {"clips": [{"name": "ambient", "duration": 12}]})
     assert json.loads((again / "rig2d.json").read_text())["animations"]["ambient"]["duration"] == 12
+    meta = {
+        "version": "040_rig2d",
+        "asset_id": "bg",
+        "step": "rig2d",
+        "licenses": [],
+        "outputs": r["outputs"],
+    }
+    (out / "meta.json").write_text(json.dumps(meta))
+    (tmp_path / "out").mkdir()
+    export.run("run", str(out), str(tmp_path / "out"), {"profile": "godot-skeleton2d"})
+    readme = (tmp_path / "out" / "godot-skeleton2d" / "README.txt").read_text()
+    assert "scroll scales, far to near, for your camera's own parallax: 0.3, 1." in readme
     for bad in ({"kind": "background", "clips": ["idle"]},):
         with pytest.raises(StepError):
             rig2d.run("run", str(src), str(tmp_path / "x"), bad)
