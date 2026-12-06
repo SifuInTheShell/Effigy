@@ -22,6 +22,7 @@ import os
 import random
 import re
 import shutil
+import threading
 import time
 from pathlib import Path
 
@@ -179,6 +180,144 @@ TEX_512 = "tex_slat_flow_model_512"
 # HD_GB (1536_cascade); the texture op runs Fast's models
 PEAK_GB = {"fast": 9.0, "faithful": 13.3}
 PEAK_HD_GB = {"fast": 15.1, "faithful": 19.4}
+
+
+# the pipelines' stage methods StageMemory times (TRELLIS.2, Pixal3D, the texturing pipeline); decode_latent only
+# calls the two decoders, which are rows of their own
+STAGES = (
+    "get_cond",
+    "get_proj_cond_ss",
+    "get_proj_cond_shape",
+    "encode_shape_slat",
+    "sample_sparse_structure",
+    "sample_shape_slat",
+    "sample_shape_slat_cascade",
+    "decode_shape_slat",
+    "sample_tex_slat",
+    "decode_tex_slat",
+)
+
+
+class StageMemory:
+    """Research 19: per pipeline stage (the outermost of STAGES called on `pipe`), torch's peak allocated and
+    reserved, and from a 20 Hz cudaMemGetInfo sampler the card's peak use above the run's start and the most of it
+    torch's pool did not hold at the same moment ("outside": the CUDA context's growth, cuBLAS and the kernels' own
+    buffers, another process). On a real 8 GB card the whole card decides, and the M73 bench found 1.6-2.7 GB outside
+    torch's count. The run's peaks (`peak_vram_gb`, `peak_reserved_gb`, as before: from after the load to the end)
+    fold every reset in, between stages too. `finish()` adds an "after" row (simplify, unwrap, bake), stops the
+    sampler and restores the pipe's methods (a resident worker keeps the pipe); a run that raised before `finish()`
+    is closed by the next StageMemory. A no-op without CUDA. ponytail: device 0, the one GPU the steps run on."""
+
+    _open = None  # the last one not finished: a failed run's, closed by the next
+
+    def __init__(self, torch, pipe):
+        self.torch, self.pipe, self.rows, self.wrapped, self.depth = torch, pipe, [], [], 0
+        self.top = {"alloc": 0, "reserved": 0, "card": 0, "outside": 0}
+        self.card = self.outside = 0
+        if not torch.cuda.is_available():
+            return
+        if StageMemory._open is not None:
+            StageMemory._open.close()
+        StageMemory._open = self
+        self.lock = threading.Lock()
+        free, total = torch.cuda.mem_get_info()
+        self.base, self.base_reserved = total - free, torch.cuda.memory_reserved()
+        torch.cuda.reset_peak_memory_stats()  # the load's peak is not the run's (as before)
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self._poll, daemon=True)
+        self.thread.start()
+        for name in STAGES:
+            if hasattr(pipe, name):
+                setattr(pipe, name, self._wrap(name, getattr(pipe, name)))
+                self.wrapped.append(name)
+
+    def _fold(self) -> None:
+        cuda = self.torch.cuda
+        t = self.top
+        t["alloc"] = max(t["alloc"], cuda.max_memory_allocated())
+        t["reserved"] = max(t["reserved"], cuda.max_memory_reserved())
+        t["card"], t["outside"] = max(t["card"], self.card), max(t["outside"], self.outside)
+
+    def _reset(self) -> None:
+        """A new window (a stage, or what follows one): the last window's peaks into the run's, then zero."""
+        with self.lock:
+            self._fold()
+            self.torch.cuda.reset_peak_memory_stats()
+            self.card = self.outside = 0
+
+    def _sample(self) -> None:
+        cuda = self.torch.cuda
+        free, total = cuda.mem_get_info()
+        card = total - free - self.base
+        outside = card - (cuda.memory_reserved() - self.base_reserved)
+        with self.lock:
+            self.card, self.outside = max(self.card, card), max(self.outside, outside)
+
+    def _poll(self) -> None:
+        while not self.stop.wait(0.05):
+            try:
+                self._sample()
+            except Exception:  # noqa: BLE001 - a sick context after an OOM: stop sampling, the run reports it
+                return
+
+    def _row(self, stage: str, seconds: float) -> None:
+        cuda, gb = self.torch.cuda, 2**30
+        cuda.synchronize()
+        self._sample()
+        self.rows.append(
+            {
+                "stage": stage,
+                "seconds": round(seconds, 1),
+                "alloc_gb": round(cuda.max_memory_allocated() / gb, 2),
+                "reserved_gb": round(cuda.max_memory_reserved() / gb, 2),
+                "card_gb": round(self.card / gb, 2),
+                "outside_gb": round(self.outside / gb, 2),
+            }
+        )
+
+    def _wrap(self, name: str, f):
+        def stage(*a, **k):
+            if self.depth:  # a stage inside a stage: the outer one's row
+                return f(*a, **k)
+            self.depth = 1
+            self._reset()
+            t0 = time.time()
+            try:
+                return f(*a, **k)
+            finally:
+                self.depth = 0
+                self._row(name, time.time() - t0)
+                self._reset()  # what follows the stage is not the stage's
+
+        return stage
+
+    def close(self) -> None:
+        """Stop the sampler and give the pipe its own methods back; safe to call twice."""
+        if StageMemory._open is self:
+            StageMemory._open = None
+        if not self.torch.cuda.is_available():
+            return
+        self.stop.set()
+        self.thread.join()
+        for name in self.wrapped:
+            self.pipe.__dict__.pop(name, None)  # the class's method again
+        self.wrapped = []
+
+    def finish(self) -> dict:
+        """The metrics: the run's peaks, the most outside torch, and the stage rows."""
+        if not self.torch.cuda.is_available():
+            return {"peak_vram_gb": 0.0, "peak_reserved_gb": 0.0}
+        self._row("after", 0.0)
+        self.close()
+        self._fold()
+        gb, t = 2**30, self.top
+        return {
+            "peak_vram_gb": round(t["alloc"] / gb, 2),
+            "peak_reserved_gb": round(t["reserved"] / gb, 2),
+            "peak_card_gb": round(t["card"] / gb, 2),
+            "peak_outside_gb": round(t["outside"] / gb, 2),
+            "vram_stages": self.rows,
+        }
 
 
 def low_vram(weights: str, pipeline_type: str = "1024_cascade") -> str:
@@ -346,8 +485,7 @@ def _run(op, in_dir, out_dir, params):
             str(_local("TRELLIS.2-4B", "fast") / "ckpts/slat_flow_imgshape2tex_dit_1_3B_512_bf16")
         ).eval()
     mode = low_vram(p["weights"], p["pipeline_type"])
-    if torch.cuda.is_available():
-        torch.cuda.reset_peak_memory_stats()
+    mem = StageMemory(torch, pipe)
     t1 = time.time()
     progress(0.1, f"sampling {p['pipeline_type']}, {p['steps']} steps, seed {p['seed']}")
     steps = {"steps": int(p["steps"])}
@@ -430,14 +568,11 @@ def _run(op, in_dir, out_dir, params):
         print(f"preview skipped: {e}")
     shutil.rmtree(out / "_preview", ignore_errors=True)
 
-    cuda = torch.cuda.is_available()
-    peak = torch.cuda.max_memory_allocated() / 2**30 if cuda else 0.0
     metrics = {
         "seconds": round(time.time() - t0, 1),
         "seconds_load": round(t1 - t0, 1),
         "seconds_sample": round(t2 - t1, 1),
-        "peak_vram_gb": round(peak, 2),
-        "peak_reserved_gb": round(torch.cuda.max_memory_reserved() / 2**30, 2) if cuda else 0.0,
+        **mem.finish(),
         "low_vram": mode,
         "faces_hi": len(hf),
         "faces": len(lf),
@@ -569,8 +704,7 @@ def texture(in_dir, out_dir, params):
     progress(0.05, "loading the TRELLIS.2 texturing models")
     pipe = pipeline("texture")
     mode = low_vram("fast")
-    if torch.cuda.is_available():
-        torch.cuda.reset_peak_memory_stats()
+    mem = StageMemory(torch, pipe)
     progress(0.15, f"sampling textures at {res}, {p['steps']} steps, seed {p['seed']}")
     torch.manual_seed(int(p["seed"]))
     # upstream's run() is no_grad; its stages called one by one aren't: encode_shape_slat kept the shape
@@ -603,11 +737,10 @@ def texture(in_dir, out_dir, params):
     Image.fromarray(orm, "RGB").save(out / "orm.png")
     write_glb(out / "mesh.glb", v, mesh.faces, uv.cpu().numpy(), rgba, orm, mesh.vertex_normals)
 
-    peak = torch.cuda.max_memory_allocated() / 2**30 if torch.cuda.is_available() else 0.0
     image_meta = json.loads((img_dir / "meta.json").read_text(encoding="utf-8"))
     metrics = {
         "seconds": round(time.time() - t0, 1),
-        "peak_vram_gb": round(peak, 2),
+        **mem.finish(),
         "low_vram": mode,
         "resolution": res,
         "texture_size": int(p["texture_size"]),

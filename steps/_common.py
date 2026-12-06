@@ -10,6 +10,7 @@ import faulthandler
 import json
 import os
 import sys
+import traceback
 from pathlib import Path
 
 import numpy as np
@@ -52,6 +53,44 @@ def _is_oom(e: BaseException) -> bool:
     return type(e).__name__ == "OutOfMemoryError" or "out of memory" in str(e).lower()
 
 
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _where(e: BaseException) -> str:
+    """Where `e` happened, as " (at file.py:123 in func)": the innermost frame in our code (steps/, engine/), not
+    torch's; the innermost of all if none is ours; "" without a traceback."""
+    tb = traceback.extract_tb(e.__traceback__)
+    ours = [
+        f
+        for f in tb
+        if Path(f.filename).resolve().is_relative_to(ROOT) and "site-packages" not in f.filename
+    ]
+    f = (ours or tb)[-1] if tb else None
+    return f" (at {Path(f.filename).name}:{f.lineno} in {f.name})" if f else ""
+
+
+def _oom_report(e: BaseException) -> None:
+    """Research 19: an out-of-memory error's traceback and the memory at that moment, to stderr (the job's log):
+    the message alone ("Allocation on device") names no allocation. Torch's own counts, and the whole card's use
+    from the driver, which also holds what torch does not count (other processes, kernels' own buffers)."""
+    try:  # never in the way of the ERROR reply: a CUDA context after an OOM, or stderr, may fail too
+        traceback.print_exception(e, file=sys.stderr)
+        torch = sys.modules.get("torch")
+        if torch is None or not torch.cuda.is_available():
+            return
+        gb = 2**30
+        free, total = torch.cuda.mem_get_info()
+        print(
+            f"OOM memory: allocated {torch.cuda.memory_allocated() / gb:.2f} GB (peak "
+            f"{torch.cuda.max_memory_allocated() / gb:.2f}), reserved {torch.cuda.memory_reserved() / gb:.2f} GB "
+            f"(peak {torch.cuda.max_memory_reserved() / gb:.2f}), card {(total - free) / gb:.2f} of "
+            f"{total / gb:.2f} GB",
+            file=sys.stderr,
+        )
+    except Exception:  # noqa: BLE001, S110 - the report is best effort; the OOM is what the job says
+        pass
+
+
 def _call(run, op: str, in_dir, out_dir: str, params: dict) -> tuple[str, dict]:
     """Run one request; returns ("RESULT", payload) or ("ERROR", payload)."""
     if in_dir is not None and not os.path.isdir(in_dir):
@@ -65,8 +104,10 @@ def _call(run, op: str, in_dir, out_dir: str, params: dict) -> tuple[str, dict]:
     except StepError as e:
         return "ERROR", {"code": e.code, "message": str(e)}
     except Exception as e:  # noqa: BLE001 - the protocol must report every failure
-        code = "oom" if _is_oom(e) else "failed"
-        return "ERROR", {"code": code, "message": f"{type(e).__name__}: {e}"}
+        if _is_oom(e):
+            _oom_report(e)
+            return "ERROR", {"code": "oom", "message": f"{type(e).__name__}: {e}{_where(e)}"}
+        return "ERROR", {"code": "failed", "message": f"{type(e).__name__}: {e}"}
     finally:
         faulthandler.cancel_dump_traceback_later()
     res = res or {}

@@ -236,3 +236,23 @@ and ruff included. What it is: IMPLEMENTATION "Flow models off the host" (C1) an
 - **`faithful-hd`:** allocates 18.7 GB, so it spills past 16 GB.
 - **Still open:** Texture, C1, and the full `uv run pytest`. Before M77: the crate's out-of-memory and the memory
   outside torch's count.
+
+**Next run (written 2026-12-06 in the cloud; `low-vram` after `859bfa8`).** The full pytest ran there (CPU: 554
+passed, the 12 failures are `main`'s too), so what is left needs this laptop. New since the bench: an out-of-memory
+error says where it happened and logs its traceback and the memory at that moment; every trellis2 run's metrics
+carry `vram_stages` (per stage: `alloc_gb`, `reserved_gb`, `card_gb` above the start, `outside_gb` = the card's use
+torch's pool did not hold), `peak_card_gb` and `peak_outside_gb`. Same recipe as above (app closed, cmd,
+`cudaMallocAsync`, seed 7).
+
+- [ ] `git pull`, then `.venv-ml\Scripts\python -m pytest -q tests\test_engine_patches.py tests\test_trellis2_step.py
+  tests\test_stage_memory.py` (with torch).
+- [ ] **The crate, `decoder`, budget 6.7** (the run that ran out of memory): the error's last line now ends
+  "(at <file>:<line> in <function>)"; the run's log has the traceback and an "OOM memory:" line. Note the function:
+  a conv's neighbour map (`flex_gemm`, `neighbor_map`/`_sparse_submanifold_conv_forward`) means M75 next.
+- [ ] **The crate, `1`, budget 6.7** (the 9.6 GB run): from the result's `vram_stages`, the stage with the largest
+  `outside_gb`, its `card_gb` and `reserved_gb`. Then the same on the whole card (`EFFIGY_LOW_VRAM=0`, no budget):
+  is the outside part there too (the CUDA context, cuBLAS, the kernels' own buffers) or only under the cap?
+- [ ] **The anvil, `1`, budget 6.7**, for a passing run's `vram_stages` beside the crate's.
+- [ ] **Texture** and **C1** as listed above.
+- [ ] Results into `docs/bench/m73-m74.md` ("Second run"), then the decision: M75 (the neighbour map on the CPU),
+  or an 8 GB budget that subtracts the measured `outside_gb`, or both; M77 after the crate passes.

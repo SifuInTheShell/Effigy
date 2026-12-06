@@ -47,6 +47,15 @@ def test_exit_codes(tmp_path):
         assert last(p) == ("ERROR", last(p)[1]) and last(p)[1]["code"] == err
 
 
+def test_an_oom_names_where_and_logs_its_traceback(tmp_path):
+    """Research 19: "Allocation on device" alone named no allocation; the message carries the innermost frame and the
+    job's log (stderr) the whole traceback."""
+    p = echo("--out", str(tmp_path / "v"), "--params", '{"oom": true}')
+    msg = last(p)[1]["message"]
+    assert "(at _echo.py:" in msg and " in run)" in msg, msg
+    assert "Traceback (most recent call last)" in p.stderr, p.stderr
+
+
 def test_serve_round_trip(tmp_path):
     reqs = [
         {"id": "r1", "op": "gen", "out": str(tmp_path / "a"), "params": {}},

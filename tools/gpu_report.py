@@ -190,7 +190,16 @@ def probe(
             # M46a: where the model ran (canon's offload, Kimodo's text encoder), and a resident worker's load
             **{
                 k: m[k]
-                for k in ("offload", "encoder_device", "generate_seconds", "seconds_edit")
+                for k in (
+                    "offload",
+                    "encoder_device",
+                    "generate_seconds",
+                    "seconds_edit",
+                    # research 19: the 3D model's low-VRAM mode, per-stage memory, the most outside torch's pool
+                    "low_vram",
+                    "peak_outside_gb",
+                    "vram_stages",
+                )
                 if k in m
             },
         }

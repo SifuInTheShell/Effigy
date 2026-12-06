@@ -2753,12 +2753,32 @@ model's weights is refused (`to_empty` would have left it as whatever the GPU he
   add if 18 + 19 leave the decode over ~6.5 GB at an 8 GB card's 6.7; M76 → C1 (above) takes the flow models off
   the host, its fp16 twins and `MIMALLOC_PURGE_DELAY` only if C1's measured RAM falls short on a 16 GB PC; M77 →
   once the patched peaks are measured: until then the app still refuses Fast on an 8 GB card (`VRAM_GB` fast 9.0).
+- **After the bench (2026-12-06, the crate's open questions):**
+  - An out-of-memory error in any step names where it happened (`steps/_common._where`: " (at file.py:123 in
+    func)" in the message) and writes its traceback and the memory at that moment (torch allocated/reserved and
+    their peaks, the whole card from the driver) to the job's log (`_oom_report`): the crate's "Allocation on
+    device" named nothing.
+  - `steps/trellis2.StageMemory`: per pipeline stage (`STAGES`, the outermost call), torch's peak allocated and
+    reserved, and from a 20 Hz `cudaMemGetInfo` sampler the card's peak above the run's start and the most of it
+    torch's pool did not hold at that moment (`outside_gb`): metrics `vram_stages`, `peak_card_gb`,
+    `peak_outside_gb` (and `peak_vram_gb`, `peak_reserved_gb` as the stages' maximum), for op `generate` and
+    `texture`. The run's peaks fold every window in (between stages too), the "after" row is what follows the last
+    stage, the sampler and torch's resets share a lock, and the pipe's methods come back after the run; a run that
+    raised first is closed by the next StageMemory (a resident worker keeps the pipe). `_oom_report` never raises,
+    and `_where` names the innermost frame in our code, not torch's. `tools/gpu_report`
+    copies `low_vram`, `peak_outside_gb` and `vram_stages` into a report.
+  - Tests: `tests/test_stage_memory.py` (a fake `torch.cuda`: outermost rows only, peaks, outside, the "after" row,
+    the methods restored, a failed run closed by the next, peaks between stages, a failing OOM report masking
+    nothing, a no-op without CUDA), `test_an_oom_names_where_and_logs_its_traceback`. Reviewed (step-reviewer).
 - Acceptance:
-  - [ ] `pytest tests/test_engine_patches.py` (`test_low_vram_decoder_matches_upstream`,
-    `test_explicit_gemm_chunked_matches_the_gather`), the whole suite, ruff — not run: written on a machine
-    without uv or ruff (the owner's word).
-  - [ ] `docs/LAPTOP.md` part 9: Fast within 6.5 GB reserved at an 8 GB budget on three assets, the meshes as
-    without it, the time it costs; Faithful at 12 and at 1536 on 16 GB; C1 on the 16 GB laptop — needs GPU, not run.
+  - [x] The whole suite and ruff, here (2026-12-06, Linux, no GPU, no torch in `.venv`): 554 passed, 46 skipped;
+    the 12 failures fail on `main` too (Blender renders and timing in the container); the engine-patch, trellis2,
+    GPU-safeguard, protocol and stage-memory tests pass. The engine tests ran with torch on the laptop (45 passed).
+  - [x] `docs/LAPTOP.md` part 9, 2026-12-04 (`docs/bench/m73-m74.md`): Fast at 6.7 passes on the anvil and the
+    character, not the crate (out of memory with `decoder`; 9.6 GB on the card with `1`); no slowdown, meshes as
+    without it; Faithful's peak unchanged (9.2 / 12.5 GB), `faithful-hd` spills past 16 GB.
+  - [ ] The next laptop run (`docs/LAPTOP.md` part 9, "Next run"): the crate's out-of-memory location, the stages'
+    memory outside torch, Texture, C1. Then M75 or a budget that counts the memory outside torch, then M77.
 
 ### Batch import (research 18, 2026-11-10, `batch-import`)
 
