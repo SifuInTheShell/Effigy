@@ -3301,6 +3301,19 @@ Research 21 (2026-12-03) plans the 2D side as a workflow of its own (2D-1 … 2D
   `export` godot-2d. Skipped (ponytail): the border drawn again by Z-Image's inpaint (M54's mend; needs the GPU to
   judge), the 47-tile blob and Match Sides (decided: corners first). Tests `tests/test_tileset.py`, not run;
   Godot's painter with the set: the owner's check.
+  - **The laptop's check, 2026-12-06 (LAPTOP.md part 10 item 2): the painter doesn't give the right tile at every
+    corner.**
+    - **The step and the TileSet pass:** grass and dirt, `joint_ratio` 0.925. In Godot 4.7.1 the TileSet loads as
+      Match Corners with two terrains, and its 16 corner patterns match `tileset.json`.
+    - **But the painter misplaces tiles:** painting dirt into grass with `set_cells_terrain_connect`, the same
+      painter the editor uses, gives a wavy edge on a 6 × 4 rectangle. Its edge cells alternate three-corner
+      tiles. An irregular patch also got 4 joins where neighbouring corners disagree, which show as hard square
+      cuts.
+    - **The cause:** Godot's painter also matches each painted cell's own `terrain`, and a tile's own terrain is
+      the majority of its corners (a 2-2 tie goes to the first terrain). Counting ties as the second terrain
+      changes the shape but isn't clean either: notches, and 1 mismatch.
+    - **Open, a decision:** another rule for a tile's own terrain, or a different way to paint (corner by corner,
+      as the preview does). Not fixed on `sp4-sequences`.
 - **2D-7 UI panels, part 1** (2026-12-03, `2d-nineslice`): `brief` category `ui` (a frame with a filled
   middle: the cut-out keeps it), `steps/nineslice.py` (LIGHT): the margins from the widest alike band of columns
   and rows (exact on a drawn frame), or for a painted border with grain where the flat middle ends, its edges

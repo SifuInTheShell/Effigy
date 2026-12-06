@@ -229,22 +229,51 @@ passed on 2026-12-04 (above). These need the GPU free (no bench or generation ru
 (Setup), Godot 4.7.1, and for item 5 the Spine 4.2 editor. Record each result under its item here, failures in the
 milestone's note in IMPLEMENTATION "The 2D track".
 
-1. [ ] **A kit (2D-7 part 2).** New asset → A 2D picture or sprite → **A set drawn alike**: subjects `sword`,
+1. [x] **A kit (2D-7 part 2).** New asset → A 2D picture or sprite → **A set drawn alike**: subjects `sword`,
    `shield`, `potion` (one a line), kind icon, folder `kit-test`, pixel art on (PICO-8). Pass: the progress shows
    each subject in turn; three assets in `kit-test`, tagged `kit`, drawn alike (same outline, light and palette).
    Optional: Stop during the second, the third is not started. Then in the Library select the three → batch
    export → **one atlas** (2D-3 part 3): one page PNG with the three sprites; in Godot each `AtlasTexture` shows its
    sprite, nothing cut off.
+   - **Result, 2026-12-06: passes.**
+     - **The kit:** the progress showed "0 of 3", "1 of 3" and so on. The first picture took 7.5 min (Z-Image
+       read from the USB disk; since then a copy on D:), the next two about 15 s each. Three assets in `kit-test`, tagged `kit`,
+       drawn alike: flat line icons, same line weight, no shading. The sword came out light-on-dark, the shield
+       and potion dark.
+     - **The atlas:** one page, `kit_0.png`. In Godot each `AtlasTexture` with its margin puts back the pixelized
+       picture pixel for pixel; nothing is cut off.
+     - **Fixed (`efbec27`):** every SpriteFrames after the first declared the earlier `.tres` files as page
+       textures.
+     - **Not tried:** Stop during the second picture.
 2. [ ] **Tile transitions (2D-5).** Two seamless tiles: Picture → Tiles, `grass` and `dirt` (two assets, or two
    versions of one). On the grass tile: Parts → **Tile transitions**, other = the dirt tile, names `grass` `dirt`.
    Pass: `report.json` `pass` true (`joint_ratio` ≤ 1.1), the 4 × 4 preview with no hard seam where the terrains
    meet. Export `godot-2d` → Godot: the `TileSet`'s terrain set (Match Corners, two terrains); paint a
    `TileMapLayer` in terrain mode: the right transition tile appears at every corner.
-3. [ ] **An animated background from layers (SP3).** A wide picture (a landscape for a reel background) → Layers
+   - **Result, 2026-12-06: fails in Godot; the rest passes.**
+     - **The tiles and transitions pass:** grass and dirt are two versions of one asset (seam ratio 0.82 and
+       0.65). The transitions have `pass` true and `joint_ratio` 0.925, and the preview shows no hard seam.
+     - **The TileSet is right:** Match Corners, `grass` and `dirt`, and the corners agree with `tileset.json`.
+     - **The painter doesn't pick the right tile at every corner:** a dirt rectangle painted into grass gets a wavy
+       edge, and an irregular patch 4 corners that disagree (hard square cuts). See IMPLEMENTATION 2D-5. Open: a
+       decision on the tiles' own terrain.
+     - **Fixed (`efbec27`):** the export's done panel gave a sprite sheet's next step for a tileset.
+3. [x] **An animated background from layers (SP3).** A wide picture (a landscape for a reel background) → Layers
    (count 3-4) → on the layers version **Animated background** (`rig2d` kind background, clip `ambient`). Pass:
    the preview's 8 s loop never shows a layer's edge and doesn't jump at the loop. Export `godot-skeleton2d`:
    Godot plays `ambient` looping, no edge at any moment; the README lists the layers' scroll scales.
-4. [ ] **The same background in `spine`** and, from the CPU session's assets, any export not opened yet in Godot.
+   - **Result, 2026-12-06: passes.**
+     - **The inputs:** a 1920 × 1088 dusk landscape, then 4 layers (scroll scales 0.05, 0.064, 0.53, 1).
+     - **The rig:** each layer is over-scaled by twice its largest drift. `ambient` starts and ends on the same key
+       with an ease, so no edge shows and nothing jumps at the loop.
+     - **Godot:** the scene plays on its own and loops. Sampled for 9 s in real time on magenta, no frame shows
+       an edge.
+     - **The budget warns** "pages 4 of 2": each full-size layer takes its own 2048 page.
+     - **Fixed (`6148d80`):** the rig exports' README didn't give the scroll scales.
+4. [x] **The same background in `spine`** and, from the CPU session's assets, any export not opened yet in Godot.
+   - **Result, 2026-12-06:** the Spine export is well formed: 4.2, the four layer bones and slots, `ambient` on
+     all four, the parts in `images/`. Every rig from the CPU session (gem, flame, letters, rays) and the atlas
+     and panel had been opened in Godot on 2026-12-04.
 5. [ ] **Spine 4.2 Import Data** of four exports (`spine/<asset>.json`): the symbol with `shine` (the band only
    inside the outline: clipping), the win effect (`rays` + `burst`; the events `ding`, `coin` under Events and on
    the clips' timelines), the pixel flame (sequence attachments `body_00`…, playing while idle and win move it),
@@ -253,3 +282,11 @@ milestone's note in IMPLEMENTATION "The 2D track".
 6. [ ] **Then merge.** On `sp4-sequences`: `uv run pytest -q`, `npm run build` and the Playwright suite in `ui/`
    once more, `uv run ruff check .`. If green, merge `sp4-sequences` into `main` (it holds the whole stack, one
    merge). The last line of this part: the date and what was merged.
+   - **Checks, 2026-12-06** (at `6148d80`, before this note):
+     - `uv run ruff check .` and `ruff format --check`: clean.
+     - `uv run pytest -q`: 608 passed, 39 skipped, 3 failed. The failures are
+       `test_blender_ops::test_solid_cleanup_fills_a_hollow_double_skin` and
+       `test_solid_cleanup_counts_the_parts_it_drops`, and `test_mesh_checks::test_denoise_surface_smooths_noise_keeps_a_crease`.
+       The branch changes none of that code, so they fail on `main` too.
+     - `npm run build`: OK. Playwright: 127 passed.
+     - **The merge itself is the owner's** (main's ruleset).
