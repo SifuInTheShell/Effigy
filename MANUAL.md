@@ -943,6 +943,11 @@ The status and its button:
 - **Needs a Hugging Face login first**: log in below, accept the licence, then **Install**.
 - **Needs a bigger card**: your card cannot run it, so it is not offered.
 
+Under **What this app can do**, **Copy a report for a bug report** prepares a sanitized report and shows it for
+review. Choose **Copy report** only after checking the preview. It includes machine-check labels and levels,
+model-group completeness, installed Python environment presence, and available version information. It excludes
+paths, model filenames, prompts, credentials, logs and project content, and is never uploaded automatically.
+
 ### Hugging Face
 
 The same login as in Get started: **Logged in as …** or **Not logged in**, the licences to accept with their state
