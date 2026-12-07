@@ -106,6 +106,7 @@ def test_report_api_returns_plain_text(monkeypatch, tmp_path):
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/plain")
+    assert response.headers["cache-control"] == "no-store"
     assert response.text.startswith("Effigy support report\n")
     assert "C:\\Users" not in response.text
 
