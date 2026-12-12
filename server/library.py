@@ -47,11 +47,7 @@ _meta = threading.RLock()
 
 
 def _write(p: Path, data: dict) -> None:
-    tmp = p.with_name(
-        f"{p.name}.{threading.get_ident()}.tmp"
-    )  # a writer's own file, never another's
-    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    tmp.replace(p)  # readers never see half a file
+    settings.write_json(p, data)
 
 
 def asset_dir(asset_id: str) -> Path:

@@ -11,6 +11,7 @@ the app serves on, chosen in Setup and read at start (EFFIGY_PORT, when set, win
 import json
 import os
 import threading
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,10 +38,26 @@ def write(**values) -> None:
     global _cache
     with _lock:
         data = read() | values
-        tmp = FILE.with_name(f"{FILE.name}.{threading.get_ident()}.tmp")
-        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        tmp.replace(FILE)  # readers never see half a file
+        write_json(FILE, data)
         _cache = data
+
+
+def write_json(p: Path, data: dict) -> None:
+    """`p` whole or unchanged: readers never see half a file. Windows refuses the replace while another thread
+    has `p` open (a listing reading every meta.json): retried for half a second, then the tmp goes, the error stays."""
+    tmp = p.with_name(
+        f"{p.name}.{threading.get_ident()}.tmp"
+    )  # a writer's own file, never another's
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    for attempt in range(10):
+        try:
+            tmp.replace(p)
+            return
+        except PermissionError:
+            if attempt == 9:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(0.05)
 
 
 PORT = 8000  # the default; Unreal's MCP plugin uses it too, hence the choice in Setup
