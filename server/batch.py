@@ -19,7 +19,7 @@ import time
 import uuid
 from pathlib import Path
 
-from server import blender_install, jobs, library
+from server import blender_install, clip_packs, jobs, library
 from server.library import ApiError
 
 SCHEMA, PARKOUR = "effigy-import/1", "parkour-asset-library/1"
@@ -306,8 +306,12 @@ def _mixed(asset_id: str, m: dict) -> str | None:
             return f"{m['version']} took a material from {p['source_asset']}, which is gone"
         if other.get("restricted"):
             return f"{m['version']} took a material from {p['source_asset']}, which is restricted"
-    if m["step"] == "blender_pull" and str(m.get("note", "")).startswith("pulled objects from"):
+    if m.get("provenance") == "blender_pull" and str(m.get("note", "")).startswith(
+        "pulled objects from"
+    ):
         return f"{m['version']} pulled objects from several versions in Blender"
+    if packs := clip_packs.restricted_packs(m):
+        return f"{m['version']} uses restricted clip packs {packs}"
     return None
 
 

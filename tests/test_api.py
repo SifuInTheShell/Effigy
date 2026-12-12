@@ -651,3 +651,25 @@ def test_an_output_may_be_a_folder_of_files_but_not_an_empty_one(tmp_path):
     assert jobs._check_outputs(tmp_path, out) == "missing outputs: ['frames']"
     (tmp_path / "frames" / "a.png").write_bytes(b"x")
     assert jobs._check_outputs(tmp_path, out) is None
+
+
+def test_files_refuses_unc_drive_and_absolute_paths_before_touching_them(client, monkeypatch):
+    """A UNC, drive or rooted path discards the asset folder in pathlib, and resolving \\\\host\\share would reach
+    out over SMB (an NTLM hash leak): refused with the same 404 before any filesystem call."""
+    asset = client.post("/api/assets", json={"name": "Crate"}).json()["id"]
+    seen = []
+    real = Path.resolve
+    monkeypatch.setattr(
+        Path, "resolve", lambda self, *a, **k: seen.append(str(self)) or real(self, *a, **k)
+    )
+    for bad in (
+        "%5C%5Cevil%5Cshare%5Cx.png",
+        "//evil/share/x.png",
+        "C:/evil.png",
+        "C:evil.png",
+        "%5Cevil.png",
+        "a/..%5C..%5Cevil.png",
+    ):
+        r = client.get(f"/files/{asset}/{bad}")
+        assert r.status_code == 404 and r.json()["error"]["code"] == "not_found", bad
+    assert not [s for s in seen if "evil" in s]

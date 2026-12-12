@@ -80,21 +80,26 @@ def _lift(asset_id: str, top: str, metas: dict, lifted: list, kept: list) -> Non
         parent = metas.get(m.get("parent") or "")
         if parent and parent.get("restricted"):
             reason = f"its parent {parent['version']} is restricted"
-        elif m.get("step") == "anim":
-            others = [
-                r["name"]
-                for r in m.get("metrics", {}).get("clip_packs", [])
-                if not r.get("commercial")
-            ]
-            reason = f"also uses restricted clip packs {others}" if others else ""
+        elif others := restricted_packs(m):
+            reason = f"also uses restricted clip packs {others}"
         else:
-            reason = KEEP.get(m.get("step"), "")
+            # a pull's step is "blender" (blender_client.pull): the pull is its provenance
+            pull = m.get("provenance") == "blender_pull"
+            reason = KEEP.get("blender_pull" if pull else m.get("step"), "")
         if reason:
             kept.append({"version": f"{asset_id}/{name}", "reason": reason})
             continue
         m["restricted"] = False
         _save(asset_id, m)
         lifted.append(f"{asset_id}/{name}")
+
+
+def restricted_packs(m: dict) -> list[str]:
+    """An anim version's clip packs that are still restricted (a cleared pack's row is commercial, `_apply`)."""
+    if m.get("step") != "anim":
+        return []
+    rows = m.get("metrics", {}).get("clip_packs", [])
+    return [r["name"] for r in rows if not r.get("commercial")]
 
 
 def _save(asset_id: str, meta: dict) -> None:

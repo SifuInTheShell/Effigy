@@ -236,3 +236,30 @@ def test_a_clearance_lifts_the_pack_and_what_was_made_with_it(root, tmp_path, mo
         and not (root / "ref" / "clearance.json").exists()
     )
     assert c.post("/api/clip-packs/mesh2motion/clearance", json={"license": "x"}).status_code == 404
+
+
+def test_a_clearance_keeps_a_blender_pull_by_its_provenance(root, tmp_path, monkeypatch):
+    """A Blender pull's step is "blender" (blender_client.pull), "blender_pull" its provenance: lifting keeps it,
+    while another "blender" version (a Claude run) is lifted as before."""
+    monkeypatch.setattr(settings, "FILE", tmp_path / "settings.json")
+    monkeypatch.setattr(settings, "_cache", None)
+    monkeypatch.setenv("EFFIGY_MODELS", str(root.parent))
+    monkeypatch.setenv("EFFIGY_LIBRARY", str(tmp_path / "lib"))
+    hero = library.create_asset("hero")["id"]
+
+    def version(step, parent, result, provenance="step"):
+        d = library.new_version(hero, step)
+        return library.write_meta(d, parent, {}, {"outputs": {}} | result, provenance)["version"]
+
+    own = anim._credits([p for p in anim.packs() if p["id"] == "ref"])
+    made = version("anim", None, {"metrics": {"clip_packs": own["clip_packs"]}, "restricted": True})
+    pulled = version("blender", made, {}, provenance="blender_pull")
+    edited = version("blender", made, {}, provenance="claude_run")
+    r = TestClient(app).post("/api/clip-packs/ref/clearance", json={"license": "permission"}).json()
+    assert sorted(r["lifted"]) == [f"{hero}/{made}", f"{hero}/{edited}"]
+    assert r["kept"] == [
+        {
+            "version": f"{hero}/{pulled}",
+            "reason": "a Blender pull may hold objects from other versions",
+        }
+    ]

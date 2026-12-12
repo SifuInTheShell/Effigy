@@ -130,7 +130,10 @@ def _trash(src: Path, name: str) -> None:
     undone in the app (`trash`, `restore`); Setup's storage list empties it for good."""
     t = root() / "_trash"
     t.mkdir(exist_ok=True)
-    shutil.move(src, t / f"{datetime.now(UTC).strftime('%Y%m%dT%H%M%S')}_{name}")
+    try:  # not shutil.move: on a locked file it copies, deletes all but that file, then raises
+        os.rename(src, t / f"{datetime.now(UTC).strftime('%Y%m%dT%H%M%S')}_{name}")
+    except OSError as e:
+        raise ApiError(409, "busy", f"{name} is in use (a file is open): {e}") from e
 
 
 def delete_asset(asset_id: str) -> None:
@@ -373,8 +376,16 @@ def delete_versions(asset_id: str, version: str) -> list[str]:
     d = asset_dir(asset_id)
     t = root() / "_trash" / f"{datetime.now(UTC).strftime('%Y%m%dT%H%M%S')}_{asset_id}_{version}"
     t.mkdir(parents=True)
-    for v in gone:
-        shutil.move(d / v, t / v)
+    moved: list[str] = []
+    try:
+        for v in gone:
+            os.rename(d / v, t / v)  # each whole or not at all (restore does the same)
+            moved.append(v)
+    except OSError as e:  # a file open elsewhere: the moved ones go back, the branch stays whole
+        for w in reversed(moved):
+            os.rename(t / w, d / w)
+        t.rmdir()
+        raise ApiError(409, "busy", f"{asset_id}/{version} is in use (a file is open): {e}") from e
     return gone
 
 

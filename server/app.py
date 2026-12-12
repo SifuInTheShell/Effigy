@@ -7,7 +7,7 @@ import queue
 import urllib.parse
 import uuid
 from contextlib import asynccontextmanager
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import anyio
 import yaml
@@ -712,6 +712,9 @@ INERT = {"Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosnif
 @app.get("/files/{asset_id}/{path:path}")
 def files(asset_id: str, path: str):
     """Anything inside one asset folder, served inert (INERT); FileResponse handles Range, no gzip."""
+    # a drive, root or UNC path discards `base`; resolving \\host\share goes out over SMB: no I/O
+    if (w := PureWindowsPath(path)).drive or w.root or ".." in w.parts:
+        raise ApiError(404, "not_found", f"no file {path!r}")
     base = library.asset_dir(asset_id).resolve()
     f = (base / path).resolve()
     if not f.is_relative_to(base) or not f.is_file():
