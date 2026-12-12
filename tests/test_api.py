@@ -673,3 +673,23 @@ def test_files_refuses_unc_drive_and_absolute_paths_before_touching_them(client,
         r = client.get(f"/files/{asset}/{bad}")
         assert r.status_code == 404 and r.json()["error"]["code"] == "not_found", bad
     assert not [s for s in seen if "evil" in s]
+
+
+def test_a_cancel_after_the_result_leaves_the_job_done_and_the_worker_warm(client, monkeypatch):
+    """A cancel landing after the worker's RESULT (the job waits for the cache, then reads the VRAM) is too
+    late: the job ends done, its version stays, the warm worker is not killed."""
+    monkeypatch.setattr(jobs, "SERVE", {"_echo"})
+    asset = client.post("/api/assets", json={"name": "Crate"}).json()["id"]
+    assert wait(client, run(client, asset, op="generate"))["status"] == "done"
+    pid, real = jobs._worker.proc.pid, jobs._free_gb
+
+    def free():  # in the window between the RESULT and the end
+        jobs.cancel(next(j for j in jobs.JOBS.values() if j.status == "running").id)
+        return real()
+
+    monkeypatch.setattr(jobs, "_free_gb", free)
+    job = wait(client, run(client, asset, op="texture"))
+    assert job["status"] == "done" and (library.asset_dir(asset) / job["version"]).is_dir()
+    assert jobs._worker.proc.pid == pid and jobs._worker.proc.poll() is None
+    monkeypatch.setattr(jobs, "_free_gb", real)
+    jobs.evict()
