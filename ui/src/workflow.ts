@@ -55,12 +55,12 @@ export const TASKS_3D: Task[] = [
   { id: "finish", label: "Finish", needs: "a prepared model" },
 ];
 // a 2D asset (asset.json.kind "2d": the 2D contract on the 2d-contract branch until merged): its steps arrive with M50-M58; the row is ready for them
+// research 21's 2D-1: the 2D journey in stages like the 3D one (Material joins with its normal maps, 2D-4)
 export const TASKS_2D: Task[] = [
   { id: "picture", label: "Picture", needs: "a picture or a description" },
-  { id: "pixelize", label: "Pixelize", needs: "a picture" },
-  { id: "layers", label: "Layers", needs: "a picture" },
-  { id: "tiles", label: "Tiles", needs: "a description" },
-  { id: "edit", label: "Edit", needs: "pixel art" },
+  { id: "clean", label: "Clean", needs: "a picture" },
+  { id: "parts", label: "Parts", needs: "a picture or a description" },
+  { id: "animate", label: "Animate", needs: "pixel art or a character" },
   { id: "finish", label: "Finish", needs: "pixel art, layers or a tile" },
 ];
 const RIG = new Set(["rig_fit", "rig_skin"]);
@@ -70,10 +70,11 @@ export const TEXTURED = new Set(["bake", "project", "refine"]);
 export function taskOf(versions: Meta[], m: Meta, kind?: string): number {
   const step = actsAs(m);
   if (kind === "2d") {
-    if (step === "validate" || step === "export") return 5;
-    if (step === "pixelize") return m.params?.op === "edit" ? 4 : 1;
-    if (step === "layers" || step === "depth") return 2;
-    if (step === "concepts" && m.params?.op === "tile") return 3;
+    if (step === "validate" || step === "export") return 4;
+    if (step === "pixelize") return m.params?.op === "edit" ? 3 : 1;
+    if (step === "redraw") return 1;
+    if (step === "layers" || step === "depth" || step === "tileset" || step === "nineslice" || (step === "concepts" && m.params?.op === "tile")) return 2;
+    if (step === "sprites" || step === "rig2d" || step === "clips2d") return 3;
     return 0;
   }
   if (step === "validate" || step === "export") return 5;
@@ -125,6 +126,13 @@ export function exportPick(versions: Meta[]): Meta | undefined {
   return ok.filter((m) => m.starred).at(-1) ?? ok.at(-1);
 }
 
+/** Research 21's 2D-3: the version a 2D asset gives a set's atlas: its newest starred sprite sheet (pixel art,
+ * sprites), else its newest one. */
+export function sheetPick(versions: Meta[]): Meta | undefined {
+  const ok = versions.filter((m) => m.step !== "export" && !!m.outputs.sheet && !!m.outputs.data);
+  return ok.filter((m) => m.starred).at(-1) ?? ok.at(-1);
+}
+
 /** M52: sprites are rendered from an animated version, or a prepared still model (a prop, one frame per view). */
 export const spritesFrom = (versions: Meta[], m: Meta) =>
   !!m.outputs.rigged_anim || (m.step !== "export" && !!m.outputs.mesh && phaseOf(versions, m) === 2 && m.step !== "rig_fit");
@@ -154,6 +162,10 @@ const STEPS: Record<string, string> = {
   import_motion: "Animation from a file",
   parts: "Parts",
   pixelize: "Pixel art",
+  rig2d: "Skeletal rig",
+  clips2d: "Skeletal clips changed",
+  tileset: "Terrain tileset",
+  nineslice: "Nine-slice panel",
   redraw: "Redrawn picture",
   sprites: "Sprites",
 };
@@ -249,7 +261,47 @@ export const EXPORTS_2D: { id: string; name: string; what: string; next: string;
     next: "Enable Paper2D, import the .paper2dsprites, then select an animation's sprites and choose Create Flipbook.",
   },
 ];
-export const PROFILE_NAMES: Record<string, string> = { ...Object.fromEntries([...EXPORTS, ...EXPORTS_2D].map((e) => [e.id, e.name])), textures: "Texture set" };
+// research 21's 2D-7 and 2D-5: a nine-slice panel's and a terrain tileset's own files (steps/export.py), same ids
+export const EXPORTS_PANEL: typeof EXPORTS_2D = [
+  {
+    ...EXPORTS_2D[0],
+    what: "Saves the panel, a NinePatchRect scene and a StyleBoxTexture for buttons and panels: the corners stay as they are.",
+    next: "Copy the folder into your Godot project and drop the .tscn into a scene; README.txt says where the style goes.",
+  },
+  {
+    ...EXPORTS_2D[1],
+    what: "Saves the panel and its margins (in pixels and as fractions) for a UMG brush drawn as Box.",
+    next: "Import the .png as a UI texture and set the brush's margins as README.txt gives them.",
+  },
+];
+export const EXPORTS_TILESET: typeof EXPORTS_2D = [
+  {
+    ...EXPORTS_2D[0],
+    what: "Saves the 16 tiles and a TileSet with every tile's terrain corners, to paint in terrain mode.",
+    next: "Copy the folder into your Godot project, give a TileMapLayer the .tres and paint in terrain mode.",
+  },
+  {
+    ...EXPORTS_2D[1],
+    what: "Saves the 16 tiles and tileset.json with every tile's corners.",
+    next: "Enable Paper2D, import the .png and make a Tile Set from it as README.txt says.",
+  },
+];
+// research 20 SP1: a skeletal rig's destinations (steps/export.py's RIG_PROFILES)
+export const EXPORTS_RIG: typeof EXPORTS_2D = [
+  {
+    id: "spine",
+    name: "Spine",
+    what: "Saves the skeleton as Spine 4.2 JSON with its atlas (straight alpha) and the parts for the editor.",
+    next: "Load the .json and .atlas with your game's Spine runtime, or in Spine use Import Data to tune the clips.",
+  },
+  {
+    id: "godot-skeleton2d",
+    name: "Godot Skeleton2D",
+    what: "Saves a scene with a Skeleton2D, the parts on their bones and an AnimationPlayer with every clip.",
+    next: "Copy the folder into your Godot project and drop the .tscn into a scene; the looping clip plays on its own.",
+  },
+];
+export const PROFILE_NAMES: Record<string, string> = { ...Object.fromEntries([...EXPORTS, ...EXPORTS_2D, ...EXPORTS_RIG].map((e) => [e.id, e.name])), textures: "Texture set" };
 
 // concepts' gate names (steps/_image.py) in words; hard gates reject, the others only rank
 export const GATES: Record<string, string> = {
@@ -393,14 +445,17 @@ export const TOOLS: Tool[] = [
   },
   // the 2D track (Actions2D's sections)
   { id: "pictures", label: "Pictures", task: "picture", kind: "2d", what: "Pictures from your description.", needs: "a description", ok: d2("pictures") },
-  { id: "redraw", label: "Upscale or redraw", task: "picture", kind: "2d", what: "A bigger copy of the picture, or part of it drawn again.", needs: "a picture (not pixel art, sprites, a tile or layers)", ok: d2("redraw") },
-  { id: "pixelize", label: "Pixelize", task: "pixelize", kind: "2d", what: "Turn the picture into pixel art on a grid, with a palette of your choice.", needs: "a picture", ok: d2("pixelize") },
-  { id: "recolour", label: "Recolour", task: "pixelize", kind: "2d", what: "Swap the palette of this pixel art.", needs: "pixel art", ok: d2("recolour") },
-  { id: "animate", label: "Animate it", task: "pixelize", kind: "2d", what: "Make a 3D character from this picture, to animate and draw back as sprites.", needs: "a still picture of a character", ok: d2("animate") },
-  { id: "layers", label: "Layers", task: "layers", kind: "2d", what: "Split the picture into parallax layers, far to near.", needs: "a picture", ok: d2("layers") },
-  { id: "tile", label: "Tiles", task: "tiles", kind: "2d", what: "A seamless tile from a description.", needs: "a description", ok: d2("tile") },
-  { id: "editor", label: "Edit the pixels", task: "edit", kind: "2d", what: "Draw on the frames in whole pixels with the version's colours.", needs: "pixel art or sprites", ok: d2("editor") },
-  { id: "finish2d", label: "Check and export", task: "finish", kind: "2d", what: "Check the sprites, a tile or the layers, then save them for your game engine.", needs: "pixel art, layers or a tile", ok: d2("finish2d") },
+  { id: "redraw", label: "Upscale or redraw", task: "clean", kind: "2d", what: "A bigger copy of the picture, or part of it drawn again.", needs: "a picture (not pixel art, sprites, a tile or layers)", ok: d2("redraw") },
+  { id: "pixelize", label: "Pixelize", task: "clean", kind: "2d", what: "Turn the picture into pixel art on a grid, with a palette of your choice.", needs: "a picture", ok: d2("pixelize") },
+  { id: "recolour", label: "Recolour", task: "clean", kind: "2d", what: "Swap the palette of this pixel art.", needs: "pixel art", ok: d2("recolour") },
+  { id: "animate", label: "Animate it", task: "animate", kind: "2d", what: "Make a 3D character from this picture, to animate and draw back as sprites.", needs: "a still picture of a character", ok: d2("animate") },
+  { id: "layers", label: "Layers", task: "parts", kind: "2d", what: "Split the picture into parallax layers, far to near.", needs: "a picture", ok: d2("layers") },
+  { id: "transitions", label: "Tile transitions", task: "parts", kind: "2d", what: "The 16 tiles where this tile meets another (or nothing), for Godot's terrain painter.", needs: "a seamless tile", ok: d2("transitions") },
+  { id: "nineslice", label: "Nine-slice panel", task: "parts", kind: "2d", what: "A UI panel whose corners stay put while its edges and middle stretch, for buttons and menus.", needs: "a single picture", ok: d2("nineslice") },
+  { id: "tile", label: "Tiles", task: "parts", kind: "2d", what: "A seamless tile from a description.", needs: "a description", ok: d2("tile") },
+  { id: "skeletal", label: "Skeletal clips", task: "animate", kind: "2d", what: "Bones and keyframed clips for this picture (idle, land, win), or parallax layers swaying by depth, for Spine or Godot's Skeleton2D.", needs: "a single picture or parallax layers", ok: d2("skeletal") },
+  { id: "editor", label: "Edit the pixels", task: "animate", kind: "2d", what: "Draw on the frames in whole pixels with the version's colours.", needs: "pixel art or sprites", ok: d2("editor") },
+  { id: "finish2d", label: "Check and export", task: "finish", kind: "2d", what: "Check the sprites, a tile or the layers, then save them for your game engine.", needs: "pixel art, layers, a tile or a panel", ok: d2("finish2d") },
 ];
 const is2DVersion = (v: Meta) => !!(v.outputs.sheet && v.outputs.data) || !!v.outputs.tile || !!v.outputs.layers;
 

@@ -1,6 +1,7 @@
 """The 2D exports' files (research 15 §5.8, M53): a sprite sheet + its Aseprite json-array data → Godot 4's
-`SpriteFrames` resource and an `AnimatedSprite2D` scene, Unreal Paper2D's sprite-sheet json, and the 2D checklist.
-Text writers only: no engine is called here (the engine checks are in docs/bench/engine-import.md)."""
+`SpriteFrames` resource and an `AnimatedSprite2D` scene, Unreal Paper2D's sprite-sheet json, and the 2D checklist;
+the collision outline traced from the frames (research 21's 2D-2). Text writers only: no engine is called here (the
+engine checks are in docs/bench/engine-import.md)."""
 
 import json
 import re
@@ -34,23 +35,28 @@ def feet_row(sheet: Image.Image, data: dict) -> int:
     return low
 
 
-def godot_sprite_frames(data: dict, sheet_file: str) -> str:
+def godot_sprite_frames(data: dict, sheet_file: str | list[str]) -> str:
     """A Godot 4 `SpriteFrames` .tres: one AtlasTexture per frame on the sheet (a path beside the .tres), one
     animation per tag. Its speed is the most common frame's fps; a longer frame keeps its time as a relative
-    `duration` (Aseprite's per-frame milliseconds, as Godot's own Aseprite importers map them)."""
+    `duration` (Aseprite's per-frame milliseconds, as Godot's own Aseprite importers map them). Research 21's
+    2D-3, an atlas of a set: `sheet_file` its pages, a frame's `page` the one it is on, and a trimmed frame's
+    `margin` [x, y, w, h] (where its region sat in the full frame, the size it lost) puts it back in place."""
     frames = data["frames"]
+    pages = [sheet_file] if isinstance(sheet_file, str) else sheet_file
+    texture = '[ext_resource type="Texture2D" path="{}" id="{}_sheet"]'
     lines = [
-        f'[gd_resource type="SpriteFrames" load_steps={len(frames) + 2} format=3]',
+        f'[gd_resource type="SpriteFrames" load_steps={len(frames) + len(pages) + 1} format=3]',
         "",
-        f'[ext_resource type="Texture2D" path="{sheet_file}" id="1_sheet"]',
+        *(texture.format(f, k + 1) for k, f in enumerate(pages)),
         "",
     ]
     for i, f in enumerate(frames):
         r = f["frame"]
         lines += [
             f'[sub_resource type="AtlasTexture" id="AtlasTexture_{i}"]',
-            'atlas = ExtResource("1_sheet")',
+            f'atlas = ExtResource("{f.get("page", 0) + 1}_sheet")',
             f"region = Rect2({r['x']}, {r['y']}, {r['w']}, {r['h']})",
+            *([f"margin = Rect2({', '.join(map(str, f['margin']))})"] if "margin" in f else []),
             "",
         ]
     anims = []
@@ -71,24 +77,60 @@ def godot_sprite_frames(data: dict, sheet_file: str) -> str:
     return "\n".join(lines)
 
 
-def godot_scene(node: str, frames_file: str, data: dict, feet: int) -> str:
+def collision_polygon(sheet: Image.Image, data: dict, tolerance: float = 1.0) -> list[tuple]:
+    """Research 21's 2D-2: the outline of what any frame covers (alpha over half: every pose inside it), in the
+    cell's pixels from its top left through the boundary pixels' middles, simplified to `tolerance` pixels
+    (Douglas-Peucker). The largest island only; [] when nothing is opaque. ponytail: one shape for the sprite,
+    per-frame hitboxes when a game needs them."""
+    import cv2
+
+    a = np.asarray(sheet.convert("RGBA"))[..., 3] > 127
+    frames = [f["frame"] for f in data["frames"]]
+    union = np.zeros((max(r["h"] for r in frames), max(r["w"] for r in frames)), np.uint8)
+    for r in frames:
+        union[: r["h"], : r["w"]] |= a[r["y"] : r["y"] + r["h"], r["x"] : r["x"] + r["w"]]
+    contours, _ = cv2.findContours(union, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if not contours:
+        return []
+    poly = cv2.approxPolyDP(max(contours, key=cv2.contourArea), tolerance, True)[:, 0]
+    return [(x + 0.5, y + 0.5) for x, y in poly.tolist()] if len(poly) >= 3 else []
+
+
+def godot_scene(node: str, frames_file: str, data: dict, feet: int, polygon=()) -> str:
     """An `AnimatedSprite2D` scene: nearest filtering, the first animation playing, and the figure standing on the
-    node's origin (its feet at y 0, its middle at x 0), so placing it in a level puts it on the ground."""
+    node's origin (its feet at y 0, its middle at x 0), so placing it in a level puts it on the ground. With a
+    `polygon` (`collision_polygon`) the root is a `StaticBody2D` holding the sprite and a `CollisionPolygon2D` of
+    that outline in the same frame: the game changes the body's type (Area2D, CharacterBody2D) as it needs."""
     first = _tags(data)[0][0]
     w = data["frames"][0]["frame"]["w"]
+    ox, oy = -(w // 2), -(feet + 1)
+    head = [
+        "[gd_scene load_steps=2 format=3]",
+        "",
+        f'[ext_resource type="SpriteFrames" path="{frames_file}" id="1_frames"]',
+        "",
+    ]
+    sprite = [
+        "texture_filter = 1",
+        'sprite_frames = ExtResource("1_frames")',
+        f'animation = &"{_gd(first)}"',
+        f'autoplay = "{_gd(first)}"',
+        "centered = false",
+        f"offset = Vector2({ox}, {oy})",
+        "",
+    ]
+    if not polygon:
+        return "\n".join([*head, f'[node name="{_node(node)}" type="AnimatedSprite2D"]', *sprite])
+    points = ", ".join(f"{x + ox:g}, {y + oy:g}" for x, y in polygon)
     return "\n".join(
         [
-            "[gd_scene load_steps=2 format=3]",
+            *head,
+            f'[node name="{_node(node)}" type="StaticBody2D"]',
             "",
-            f'[ext_resource type="SpriteFrames" path="{frames_file}" id="1_frames"]',
-            "",
-            f'[node name="{_node(node)}" type="AnimatedSprite2D"]',
-            "texture_filter = 1",
-            'sprite_frames = ExtResource("1_frames")',
-            f'animation = &"{_gd(first)}"',
-            f'autoplay = "{_gd(first)}"',
-            "centered = false",
-            f"offset = Vector2({-(w // 2)}, {-(feet + 1)})",
+            '[node name="Sprite" type="AnimatedSprite2D" parent="."]',
+            *sprite,
+            '[node name="Collision" type="CollisionPolygon2D" parent="."]',
+            f"polygon = PackedVector2Array({points})",
             "",
         ]
     )
@@ -149,6 +191,121 @@ def godot_tileset(tile_file: str, w: int, h: int) -> str:
             "",
         ]
     )
+
+
+TERRAIN_COLOURS = (
+    "Color(0.25, 0.6, 0.25, 1)",
+    "Color(0.6, 0.4, 0.2, 1)",
+)  # how Godot's editor marks them
+CORNER_BITS = ("top_left_corner", "top_right_corner", "bottom_left_corner", "bottom_right_corner")
+
+
+def godot_terrain_tileset(
+    file: str, size: int, names: list[str], tiles: list[dict], empty: bool
+) -> str:
+    """Research 21's 2D-5: a Godot 4 `TileSet` .tres whose terrain set 0 is in Match Corners mode (1) with two
+    terrains, every tile of the 4 x 4 atlas `file` carrying its four corner bits (0 the first terrain, 1 the
+    second) and as its own terrain the one most of its corners have. `empty`: the second terrain is nothing (an edge
+    against the background): its corners are left unset (-1), as Godot leaves an empty side."""
+    lines = [
+        '[gd_resource type="TileSet" load_steps=3 format=3]',
+        "",
+        f'[ext_resource type="Texture2D" path="{file}" id="1_tiles"]',
+        "",
+        '[sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_0"]',
+        'texture = ExtResource("1_tiles")',
+        f"texture_region_size = Vector2i({size}, {size})",
+    ]
+    for t in tiles:
+        at, corners = f"{t['x']}:{t['y']}/0", t["corners"]
+        own = int(sum(corners) > 2) if not empty else 0
+        lines += [f"{at} = 0", f"{at}/terrain_set = 0", f"{at}/terrain = {own}"]
+        for name, bit in zip(CORNER_BITS, corners, strict=True):
+            lines.append(f"{at}/terrains_peering_bit/{name} = {-1 if empty and bit else bit}")
+    lines += ["", "[resource]", f"tile_size = Vector2i({size}, {size})", "terrain_set_0/mode = 1"]
+    for k, name in enumerate(names[:1] if empty else names):
+        lines += [
+            f'terrain_set_0/terrain_{k}/name = "{_gd(name)}"',
+            f"terrain_set_0/terrain_{k}/color = {TERRAIN_COLOURS[k]}",
+        ]
+    return "\n".join([*lines, 'sources/0 = SubResource("TileSetAtlasSource_0")', ""])
+
+
+GODOT_TERRAIN_README = """{name}: a terrain tileset for Godot 4 (Effigy's godot-2d export)
+
+Copy this folder into your project. Add a TileMapLayer and set its Tile Set to {name}.tres. In the TileMap panel open
+Terrains, pick terrain set 0 and the terrain {first} or {second}, and paint: Godot picks, for every cell, the one of
+the 16 tiles whose corners match its neighbours (Match Corners), so the border between them runs where you paint.
+{name}.png is the 4 x 4 atlas of {size} px tiles; tileset.json lists each tile's corners for other tools.
+"""
+
+
+AXIS_STRETCH = {
+    "stretch": 0,
+    "tile": 1,
+    "tile_fit": 2,
+}  # NinePatchRect's and StyleBoxTexture's AxisStretchMode
+SIDES = ("left", "top", "right", "bottom")
+
+
+def godot_nine_patch(node: str, file: str, data: dict) -> str:
+    """Research 21's 2D-7: a Godot 4 scene whose root is a `NinePatchRect` drawing `file` (steps/nineslice.py's
+    panel) by its margins at the panel's own size; pixel art filters by Nearest."""
+    w, h = data["size"]
+    mode = AXIS_STRETCH[data["stretch"]]
+    lines = [
+        "[gd_scene load_steps=2 format=3]",
+        "",
+        f'[ext_resource type="Texture2D" path="{file}" id="1_panel"]',
+        "",
+        f'[node name="{_node(node)}" type="NinePatchRect"]',
+        f"offset_right = {w}.0",
+        f"offset_bottom = {h}.0",
+        *(["texture_filter = 1"] if data.get("pixel_art") else []),
+        'texture = ExtResource("1_panel")',
+        *(f"patch_margin_{s} = {data['margins'][s]}" for s in SIDES),
+        f"axis_stretch_horizontal = {mode}",
+        f"axis_stretch_vertical = {mode}",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def godot_style_box(file: str, data: dict) -> str:
+    """Research 21's 2D-7: a Godot 4 `StyleBoxTexture` .tres of the panel `file` by its margins: a Button's,
+    a PanelContainer's or a Theme's style (its content sits inside the margins)."""
+    mode = AXIS_STRETCH[data["stretch"]]
+    lines = [
+        '[gd_resource type="StyleBoxTexture" load_steps=2 format=3]',
+        "",
+        f'[ext_resource type="Texture2D" path="{file}" id="1_panel"]',
+        "",
+        "[resource]",
+        'texture = ExtResource("1_panel")',
+        *(f"texture_margin_{s} = {data['margins'][s]}.0" for s in SIDES),
+        f"axis_stretch_horizontal = {mode}",
+        f"axis_stretch_vertical = {mode}",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+GODOT_NINESLICE_README = """{name}: a nine-slice UI panel for Godot 4 (Effigy's godot-2d export)
+
+Copy this folder into your project. {name}.tscn is a NinePatchRect: instance it and resize it, the corners stay as
+they are and the edges and middle {fill}. For a Button, a PanelContainer or a Theme, use {name}_style.tres as the
+style (a Button's theme override Styles > normal, hover, pressed; a PanelContainer's Styles > panel): its content
+sits inside the margins. Margins (px): left {left}, top {top}, right {right}, bottom {bottom}; the panel is never
+drawn smaller than {least_w} x {least_h}. {name}.png is the {w} x {h} panel on its own.
+"""
+
+UNREAL_NINESLICE_README = """{name}: a nine-slice UI panel for Unreal's UMG (Effigy's unreal-2d export)
+
+Import {name}.png (Texture Group UI, Compression UserInterface2D; Filter Nearest for pixel art). In a widget's Image
+or Border, set the brush's Image to it, Draw As to Box, and Margin to left {u_left}, top {u_top}, right {u_right},
+bottom {u_bottom} (UMG's margins are fractions of the texture). The corners stay as they are and the edges and
+middle stretch. {name}.nineslice.json holds the margins in pixels and as fractions for other tools.
+"""
 
 
 def godot_parallax(node: str, layers: list[dict]) -> str:
@@ -236,6 +393,59 @@ UNREAL_TILE_README = """{name}: a seamless {w} x {h} tile for Unreal's Paper2D (
 Enable the Paper2D plugin and import {name}.png. For crisp pixels set its Texture Group to 2D Pixels (unfiltered)
 and Compression to UserInterface2D. Right-click it, Sprite Actions, Create Tile Set (tile size {w} x {h}), then
 Create Tile Map from the tile set and paint: the tile repeats with no visible edge.
+"""
+
+# research 20 SP1: a rig's exports
+SPINE_README = """{name}: a skeletal 2D asset for Spine 4.2 (Effigy's spine export)
+
+{name}.json is the skeleton in Spine's JSON format (4.2), {name}.atlas and its page(s) the packed parts (straight
+alpha, not premultiplied: set your runtime's premultipliedAlpha off, or tick "Premultiply alpha" when you pack
+again in Spine). Your game's Spine runtime loads the two. In the Spine editor: Spine, Import Data, choose
+{name}.json (the images/ folder beside it holds the parts), then tune the clips and export as you do. The clips:
+{clips}. Spine keeps no loop flag in the data: play idle looping, the others once.
+"""
+
+GODOT_SKELETON_README = """{name}: a skeletal 2D asset for Godot 4 (Effigy's godot-skeleton2d export)
+
+Copy this folder into your project and add {name}.tscn to a scene: a Skeleton2D whose Bone2Ds carry the parts
+(Sprite2Ds on the atlas page), and an AnimationPlayer with the clips: {clips} (the looping one plays on its own).
+Each clip is baked at 30 frames a second from Effigy's own sampler, so it moves as the preview and the Spine export
+do. Godot has no screen blend: a screen slot draws additive.
+"""
+
+# research 20 SP4: what a rig's README adds when its clips carry events (sound cues), or a clip made to play beside
+# another (rays, pulse)
+SPINE_EVENTS = """
+Events (sound cues): {events}. Each is a Spine event in the skeleton and on its clip's event timeline: listen with
+your runtime's AnimationState listener (event(...)) and play the sound named after it.
+"""
+
+GODOT_EVENTS = """
+Events (sound cues): {events}. The root's script declares a signal rig_event(name); each clip's method track
+emits it at the cue's time: connect {name}'s rig_event to your sound player and play the sound named after it.
+"""
+
+SPINE_BESIDE = """
+To play {beside} beside another clip, set it on track 1 while win or idle plays on track 0.
+"""
+
+GODOT_BESIDE = """
+To play {beside} beside another clip: an AnimationPlayer plays one clip at a time, and each clip sets everything
+the clips move (so switching clips never leaves a part lit). Make the effect on its own (New asset, A win effect)
+and place its scene behind or over the symbol, with its own AnimationPlayer.
+"""
+
+# research 21's 2D-2: what a README adds when the export traced a collision outline
+GODOT_COLLISION = """
+{name}.tscn's root is a StaticBody2D holding the sprite and a CollisionPolygon2D traced from it ({n} points): it
+collides as placed. Change the body's type (Area2D, CharacterBody2D) as your game needs, or delete the Collision
+node. Export again with collision off for a sprite without it.
+"""
+
+UNREAL_COLLISION = """
+{name}.collision.json is the sprite's outline as a polygon ({n} points, pixels from the pivot at the bottom centre,
+y down) for your own collision; Paper2D can also make one from the texture's alpha in the sprite's collision
+settings.
 """
 
 UNREAL_README = """{name}: a sprite sheet for Unreal's Paper2D (Effigy's unreal-2d export)

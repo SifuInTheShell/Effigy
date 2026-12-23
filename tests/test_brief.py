@@ -38,12 +38,13 @@ def test_the_brief_keeps_the_prompts_own_view(tmp_path):
 
 
 def test_the_2d_categories_frame_a_picture(tmp_path):
-    """M50: wallpaper, background, portrait, icon and item frame a picture for concepts op image; no 3D framing."""
+    """M50: wallpaper, background, portrait, icon, item and ui (2D-7) frame a picture for concepts op image; no 3D
+    framing."""
     import yaml
 
     from steps import brief
 
-    for category in ("wallpaper", "background", "portrait", "icon", "item"):
+    for category in ("wallpaper", "background", "portrait", "icon", "item", "ui"):
         brief.run("run", None, tmp_path, {"prompt": "a neon street", "category": category})
         full = yaml.safe_load((tmp_path / "brief.yaml").read_text(encoding="utf-8"))["prompt_full"]
         assert (
