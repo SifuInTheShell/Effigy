@@ -160,7 +160,8 @@ it for good.
 **Select assets**, tick the ones you want, then **Export selected**. Choose the destination and a **Folder**, then
 **Export and copy**. For each asset the app takes its newest starred version that is at least prepared, else its
 newest one. An export it already made is reused, a restricted asset is skipped, and a folder that is already there
-is not overwritten. The list **What will be exported** shows the choice before you start.
+is not overwritten. The list **What will be exported** shows the choice before you start. 2D sprites can instead go
+into [one atlas](#one-atlas-for-several-assets).
 
 ### The licence of imported assets
 
@@ -195,13 +196,12 @@ it needs.
 
 | 3D asset | 2D asset |
 |---|---|
-| **Reference** (the picture or description) | **Picture** |
-| **Generate** (the 3D model) | **Pixelize** (pixel art) |
-| **Prepare** (cleaned, simplified, textured) | **Layers** (parallax) |
-| **Textures** (map editing and material reuse) | **Tiles** (seamless) |
+| **Reference** (the picture or description) | **Picture** (the picture or description) |
+| **Generate** (the 3D model) | **Clean** (redraw, pixel art, recolour) |
+| **Prepare** (cleaned, simplified, textured) | **Parts** (layers, tiles, tile transitions, nine-slice panels) |
+| **Textures** (map editing and material reuse) | **Animate** (skeletal clips, the pixel editor, a 3D character) |
 | **Character** (optional: skeleton, skin, animation) | |
-| **Finish** (check and export) | **Edit** (the pixel editor) |
-| | **Finish** (check and export) |
+| **Finish** (check and export) | **Finish** (check and export) |
 
 A model you imported starts at **Prepare**.
 
@@ -704,8 +704,9 @@ and **Import animation**. A file with several animations brings in the first; it
 
 ## 9. Making 2D art
 
-A 2D asset holds pictures, pixel art, sprite sheets, tiles and layers. Start one with **New asset → A 2D picture
-or sprite**.
+A 2D asset holds pictures, pixel art, sprite sheets, tiles, layers, UI panels and skeletal rigs. Start one with
+**New asset → A 2D picture or sprite**. Its page has five stages, **Picture**, **Clean**, **Parts**, **Animate** and
+**Finish**; the tools of the open stage are in the strip under them, and a dot marks the suggested next one.
 
 ### A picture from a description
 
@@ -720,6 +721,7 @@ or sprite**.
    | **Portrait** | head and shoulders on a plain background | square |
    | **Icon** | one bold shape on a plain background | square |
    | **Item or sprite** | one object, side view, cut out | square |
+   | **UI panel** | a frame for menus and buttons, cut out, to nine-slice | 4:3 |
    | **Seamless tile** | a material that repeats in every direction: a wall, a floor | 512 px |
 
 3. **Size**: **Wide 16:9**, **Stage strip 8:3**, **Square**, **4:3**, **Tall 9:16** or **Custom** (256 to 2048 px a
@@ -727,13 +729,28 @@ or sprite**.
 4. **Pictures**: how many (1 to 4).
 5. **Style**: **As described**, **Pixel art**, **Classic painting** or **Children's drawing** (the styles need the
    Setup card **2D styles**).
-6. **Cut out the subject** gives a transparent background (on for items and icons).
+6. **Cut out the subject** gives a transparent background (on for items, icons and UI panels).
 7. **Make … pictures** (about 30 seconds each). Pick one in the strip under the view.
 
 ### A picture you have
 
 **From an image**, drop a PNG, JPEG or WebP and **Add the picture**. It stays as it is (no cut-out); make pixel art
 from it next.
+
+### A set drawn alike
+
+**New asset → A 2D picture or sprite → A set drawn alike** draws several things that match: the icons of an
+inventory, a set of items, buttons or portraits.
+
+- **Subjects, one a line** (up to 32): *a sword*, *a shield*, *a health potion*.
+- **Kind**: **Icon**, **Item or sprite**, **UI panel** or **Portrait**.
+- **Library folder** (it suggests one, such as `Kits/Icons`), **Size** and **Style**.
+- **Pixel art, all on one palette (PICO-8)**, with **Pixels tall** (8 to 256, default 32).
+
+**Draw N alike** makes one asset per subject, each with the same seed and cut out, about half a minute each. A failed
+subject is listed and the rest go on; **Stop after this one** ends the run. You get one picture per subject; if one
+is not right, draw it again on its own page. To pack the set into [one atlas](#one-atlas-for-several-assets), make
+them pixel art first.
 
 ### Pixel art
 
@@ -787,7 +804,7 @@ side). The check measures whether the edges meet (1.10 or less is seamless). Exp
 
 ### Upscale or redraw a picture
 
-On a picture, **Upscale or redraw** (a disclosure in the panel) makes it bigger or draws it again. **Make it bigger**
+On a picture, **Upscale or redraw** (in **Clean**) makes it bigger or draws it again. **Make it bigger**
 enlarges it 2× or 4× a side (Real-ESRGAN; needs the Setup card **Face detail**). **Draw it again** repaints it from itself in
 overlapping windows, so any size works: give a description (there is no negative prompt), a strength (0.2 to 1: how far
 it is redrawn), optionally a style, a bigger size first, and a **mask**, a grey picture in the same asset (white stays,
@@ -797,8 +814,8 @@ The new version shows how far it moved from the picture and whether the windows 
 ### Parallax layers
 
 A background picture split into layers from far to near, which scroll at their own speeds as the camera moves: the
-classic side-scroller depth. On a picture (a **Game background** or **Wallpaper** shows it first; any picture under
-**Parallax layers**):
+classic side-scroller depth. On a picture, open **Layers** in **Parts** (a **Game background** or **Wallpaper**
+suggests it first):
 
 - **Layers**: 2 to 5 (default 4).
 - **A figure in front as a layer of its own**: for a picture with a subject in front.
@@ -809,12 +826,86 @@ The view plays the layers scrolling (**Play**/**Pause**, the **Camera** slider),
 **Bands** with **Show**. The depth version shows **Picture** / **Depth** (lighter is nearer). Each layer downloads
 on its own, with its scroll speed. Needs the Setup cards **Parallax layers** and **Concept images**.
 
+### Terrain tiles that blend
+
+Two seamless tiles, say grass and dirt, become the set of 16 tiles a terrain brush paints with. Both tiles belong
+to the same asset: with the first one shown, open **Tiles** in **Parts**, change the **Description** and **Make a
+seamless tile**. Then, on the tile that is the first terrain, **Tile transitions** (in **Parts**):
+
+- **The other terrain**: the other tile, or **Nothing (an edge against the background)**.
+- **This tile's name** and **Its name** (such as *grass* and *dirt*).
+- **Ragged edge**: how uneven the border between them is (0 to 0.3).
+
+**Make the 16 tiles** (seconds). The view shows a painted example, and [Finish](#11-checking-and-exporting-2d-art)
+exports the set. Known limit: Godot's terrain painter can leave a wavy edge or a hard join in places; place those
+tiles by hand.
+
+### Nine-slice UI panels
+
+A panel for buttons, menus and dialogs whose corners stay as they are while the edges and middle stretch. Start
+from a **UI panel** picture (or any single picture of a frame), open **Nine-slice panel** in **Parts** and **Find
+the margins**. The view shows the panel with its margins in magenta, then wider, then larger, so you can see whether
+a corner is cut.
+
+To correct them, set **Left (px)**, **Top (px)**, **Right (px)** and **Bottom (px)** under **Move the margins**, pick
+**Edges and middle** (**As found**, **Stretch the edges**, **Repeat the edges** or **Repeat the edges, whole
+times**) and **Slice again**.
+
+### Skeletal animation
+
+Moves a picture with bones and keyframed clips, as slot game symbols move, without drawing frames. On a single
+picture or a sprite sheet, open **Skeletal clips** in **Animate**:
+
+- **Where it moves from**: **In the middle**, **Standing on its bottom**, **Hanging from its top**, or **Letters or
+  cards: each piece in turn** (pieces with a fully clear gap between them, each moving one after another; not for a
+  sheet, and without the Shine, Rays, Burst and Sparkle clips).
+- **Clips** (**Idle**, **Land** and **Win** are ticked to start with):
+
+  | Clip | What it does |
+  |---|---|
+  | **Idle** | breathes (a hanging one sways); loops |
+  | **Float** | bobs up and down; loops |
+  | **Anticipation** | trembles; loops |
+  | **Land** | drops in and squashes |
+  | **Win** | hops, pulses and flashes |
+  | **Big win** | four hops, two pulses, two flashes |
+  | **Dim** | darkens, for a losing symbol |
+  | **Transform** | turns edge-on and back, a wild expanding |
+  | **Shine** | a bright band sweeps across, inside the outline |
+  | **Pulse** | glows brighter and back; loops |
+  | **Pop** | pops in, squashes and flashes, for a word or a title |
+  | **Rays** | light rays turn behind it; loops |
+  | **Burst** | coins or stars fly out (**What flies out**) |
+  | **Sparkle** | twinkles over it; loops |
+
+- **Strength** (how big the movements are) and **Size (px, the longer side)**, 256 by default.
+
+**Make the rig** (no picture model needed). The view plays every clip once. On a sprite sheet, the frames of its
+first animation play in turn (a flame, a spinning coin) while the clips move them.
+
+On a rig, **Change the clips** adds the ticked clips; with **Only these clips (drop the others)** it keeps just
+those. The art and bones stay.
+
+Some clips carry a named sound cue for your game to play a sound on: **land** (Land), **ding** (Win, Big win),
+**whoosh** (Transform, Pop) and **coin** (Burst). The app makes no sounds. If a rig is **Over its budget** (too many
+bones, pictures or atlas pages for many on screen at once) the panel says so; it is still made.
+
+**Animated backgrounds.** On a version with [parallax layers](#parallax-layers), **Skeletal clips** shows
+**Animated background**: each layer gets its own bone, and **Make the background rig** gives the **Ambient** clip, a
+slow looping camera sway in which near layers move more than far ones.
+
+**Win effects on their own.** **New asset → A 2D picture or sprite → A win effect** draws light rays, a coin or star
+burst or twinkles with no picture, to lay behind and over any symbol: tick the **Clips**, pick **What flies out**,
+**Strength** and **The symbol's size (px)**, then **Make the effect**.
+
+Not there yet: bending a picture (meshes, such as swaying grass or cloth) and rigging a 3D character into 2D parts.
+
 ---
 
 ## 10. The pixel editor
 
-Draw on pixel art and sprite sheets, frame by frame, in whole pixels. Open it with **Edit the pixels** on any pixel
-art or sprites version, or the **Edit** task. To start from an empty sheet: **New asset → A 2D picture or sprite →
+Draw on pixel art and sprite sheets, frame by frame, in whole pixels. Open it with **Edit the pixels** (in
+**Animate**) on any pixel art or sprites version. To start from an empty sheet: **New asset → A 2D picture or sprite →
 Draw it yourself**, set **Width** and **Height** (4 to 512 px), **Frames** (1 to 64) and **Colours** (**PICO-8 (16
 colours)** or **Any colour**), then **Start drawing**: the blank sheet opens in the editor.
 
@@ -865,19 +956,50 @@ saving (it asks first if something changed). A save the app refuses keeps your e
 
 ## 11. Checking and exporting 2D art
 
-On a sheet, a tile or layers, **Finish** has a check and the export.
+In **Finish**, **Check and export** offers a check for a sheet, a tile or layers, and the export. Terrain tilesets,
+UI panels and skeletal rigs have no separate check; they export as they are.
 
 - **Check the sprites**: cell sizes, half-transparent pixels, the colours, single stray pixels, the sheet size and
   the animations.
 - **Check the tile**: whether its edges meet where it repeats.
 - **Check the layers**: at least two, and the farthest covers the whole picture.
 
-Each failure says how to fix it.
+Each failure says how to fix it. Pick the **Destination**, then **Export for …**.
 
 | Destination | What you get |
 |---|---|
 | **Godot 2D** | sprites: the sheet, a SpriteFrames resource with one animation per clip (at its frame timings) and an AnimatedSprite2D scene standing on its feet; a tile: a TileSet; layers: a Parallax2D scene. A README lists the settings for crisp pixels |
 | **Unreal (Paper2D)** | the sheet and a Paper2D sprite sheet with the pivot at the feet; in Unreal, import it, then **Create Flipbook** |
+
+The other 2D versions use the same two destinations, or their own:
+
+| Version | Destination | What you get |
+|---|---|---|
+| Terrain tileset | **Godot 2D** | the 16 tiles and a TileSet with a Match Corners terrain set: give it to a TileMapLayer and paint in terrain mode |
+| Terrain tileset | **Unreal (Paper2D)** | the 16 tiles and `tileset.json` with each tile's corners |
+| UI panel | **Godot 2D** | the panel, a NinePatchRect scene and a StyleBoxTexture for buttons and panel containers |
+| UI panel | **Unreal (Paper2D)** | the panel and `<asset>.nineslice.json`: the margins in pixels and as the fractions UMG's **Box** brush takes |
+| Skeletal rig | **Spine** | `<asset>.json` (Spine 4.2), `<asset>.atlas` with its pictures (straight alpha), and the parts in `images/`; load it in a Spine 4.2 runtime, or in the Spine editor with Import Data |
+| Skeletal rig | **Godot Skeleton2D** | a Godot 4 scene: a Skeleton2D with the parts on its bones and an AnimationPlayer with every clip; sound cues come out of the root's `rig_event` signal |
+
+Each export of a rig has a README naming its clips and cues. To play **Rays** or **Pulse** beside another clip, use a
+second track in Spine; in Godot, make a [win effect](#skeletal-animation) and place its scene behind or over the
+symbol.
+
+**Collision outlines.** A sprite of one frame (a prop) exports with an outline traced round its opaque pixels: in
+Godot the scene is a StaticBody2D with a CollisionPolygon2D, in Unreal there is `<asset>.collision.json`. An
+animation exports without one. The app has no switch for this; an agent can turn it on or off.
+
+### One atlas for several assets
+
+On the Library page, **Select assets**, tick two or more 2D assets and **Export selected**. Tick **One atlas for all
+of them**, give an **Atlas name** (letters, digits, `_` and `-`) and a **Folder**, then **Pack and save**. From each
+asset it takes the newest starred pixel art or sprites, else the newest; assets with neither are skipped, as are
+restricted ones.
+
+The new folder `<name>_atlas` holds the atlas pages (up to 2048 px), a Godot SpriteFrames for each asset, one JSON
+file listing every frame for other engines, a README and the credits. The frames are trimmed to what is opaque and
+put back in place by the engine, so the sprites play as before.
 
 ---
 
@@ -1170,5 +1292,9 @@ deleting its folder.
 | **Palette** | the fixed set of colours pixel art uses |
 | **Seamless tile** | a texture that repeats without visible edges |
 | **Parallax layers** | a background split far to near, scrolling at different speeds |
+| **Atlas** | several pictures packed into shared pages, so a game loads fewer textures |
+| **Nine-slice** | a panel cut into nine pieces so it can be resized without stretching its corners |
+| **Terrain tileset** | tiles whose corners blend two materials, for a terrain brush |
+| **Skeletal rig** | a 2D picture on bones, moved by keyframed clips |
 | **Restricted** | made with a component not cleared for commercial use; cannot be exported |
 | **Starred** | a version you marked to find it again; batch exports prefer it |

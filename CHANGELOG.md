@@ -4,6 +4,66 @@ What changed for people who use Effigy, newest first. Each release's download an
 [releases page](https://github.com/SifuInTheShell/Effigy/releases); what was built and measured, milestone by
 milestone, is in [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) §4.
 
+## 0.6.0 (2026-12-23)
+
+Checked on the reference laptop (2026-12-04 and 12-06, [docs/LAPTOP.md](docs/LAPTOP.md) part 10): the 2D steps, a
+set drawn alike, an animated background, and every export in Godot 4.7. Still open: opening the Spine exports in the
+Spine editor; Godot's terrain painter with a tile-transition set (below); the finger and animation editor checks of
+0.5.0 (parts 6 and 7).
+
+### 2D: a workflow of its own
+
+- **Stages.** A 2D asset's task row is **Picture**, **Clean**, **Parts**, **Animate** and **Finish**, like a 3D
+  asset's, with each 2D tool under its stage.
+- **Collision outlines.** The 2D exports carry the sprite's outline for the game's physics: Godot gets a
+  `StaticBody2D` with a `CollisionPolygon2D`, Unreal a `.collision.json`. On by default for a single picture, off
+  for an animation.
+- **One atlas for many assets.** Select 2D assets in the Library → batch export → **One atlas for all of them**:
+  every sprite trimmed and packed into shared pages, with a Godot `SpriteFrames` per asset and a plain JSON.
+- **Tile transitions.** Two seamless tiles (grass and dirt, say) become Godot's Match Corners terrain set of 16
+  under **Parts**, exported as a Godot `TileSet` with both terrains. Known limit: Godot's terrain painter can leave
+  a wavy edge or a hard join in places; place those tiles by hand.
+- **UI panels.** A picture of kind UI panel → **Parts** → **Nine-slice panel**: the border found and exported as a
+  Godot `NinePatchRect` and `StyleBoxTexture` (Unreal: the margins in a JSON), so panels and buttons stretch
+  without blurring their corners.
+- **A set drawn alike.** New asset → 2D → **A set drawn alike**: a list of subjects (icons, items, portraits) drawn
+  in one style into one library folder, optionally as pixel art on one palette, with progress and Stop.
+
+### 2D: skeletal animation for Spine and Godot
+
+- **Animated symbols.** Under **Animate**, **Skeletal clips** rigs a picture with 2D bones and gives it slot-game
+  clips: idle, float, anticipation, land, win, big win, dim, transform, pulse, pop, plus a **shine** sweep inside
+  the outline. Templates: **In the middle**, **Standing on its bottom**, **Hanging from its top** (it swings) and
+  **Letters or cards** (each piece moves in turn). Strength, length and looping per clip; clips change later without redoing the art.
+- **Win effects.** New asset → 2D → **A win effect**: turning light rays and a burst of coins or stars, to play
+  behind and over any symbol; **sparkle** twinkles on a symbol.
+- **Animated backgrounds.** On a parallax layers version, **Animated background** sways the layers in parallax in
+  an 8-second seamless loop.
+- **Frame loops.** A flame or coin drawn as frames (pixel editor or Pixelize) plays as the body while the clips move
+  it.
+- **Sound cues.** Clips carry events at the right moment (`land`, `ding`, `whoosh`, `coin`) for the game to play
+  sounds on.
+- **Exports.** **Spine** (Spine 4.2 skeleton JSON + atlas, for the Spine editor and Spine 4.2 runtimes) and
+  **Godot Skeleton2D** (a scene with an `AnimationPlayer`; events arrive as the root's `rig_event` signal). A rig
+  over its budget (bones, pictures, atlas pages) gets a warning.
+- Not yet: bending meshes (sway of foliage), characters turned from 3D into 2D skeletons.
+
+### Setup
+
+- **Copy a report for a bug report.** Under **What this app can do**: the app's version, the OS, the checklist as
+  Setup shows it, which model groups and environments are installed, the torch and Blender versions. It shows the
+  text first; no paths, user names, prompts or tokens are in it, and nothing is sent anywhere.
+
+### Fixes
+
+- A file address in the app can no longer point outside the asset's folder through a network or drive path, which
+  on Windows could reach out to another computer.
+- Licences: a version pulled back from Blender stays restricted when it may hold objects from other versions, and
+  an animation made with a clip pack that is not cleared keeps its asset restricted in **Set licence…** too.
+- A job whose result arrived just before you cancelled it now ends done, and keeps its version.
+- Windows: saving a version's information while the Library reads it is retried instead of failing, and deleting
+  an asset or a branch while one of its files is open says it is in use instead of leaving it half moved.
+
 ## 0.5.0 (2026-11-17)
 
 Still open on the reference laptop: the finger and animation editor checks (M70 and M69,

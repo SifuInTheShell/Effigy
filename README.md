@@ -7,7 +7,7 @@
 <p align="center">
   <b>Game-ready 3D assets, textures and 2D sprites from a picture or a sentence, made on your own GPU.</b><br>
   Generate, clean, retopologize, texture, rig, animate and export, offline, on one 16 GB NVIDIA card.<br>
-  New in 0.5.0: library folders, batch import, your own animation packs, RTX 30 series cards.
+  New in 0.6.0: a 2D workflow with tilesets, UI panels and sets drawn alike, and skeletal 2D animation for Spine and Godot.
 </p>
 
 <p align="center">
