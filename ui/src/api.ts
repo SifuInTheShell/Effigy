@@ -181,6 +181,12 @@ export const api = {
   installModels: (group: string, repair = false) => call<{ job_id: string }>("POST", "/api/models/install", { group, repair }),
   environments: () => call<Env[]>("GET", "/api/environments"),
   machine: () => call<Check[]>("GET", "/api/setup/machine"),
+  setupReport: async () => {
+    const response = await fetch("/api/setup/report");
+    const report = await response.text();
+    if (!response.ok) throw new Error(`GET /api/setup/report: ${response.status}`);
+    return report;
+  },
   folder: () => call<Folder>("GET", "/api/setup/folder"),
   libraries: () => call<Libraries>("GET", "/api/libraries"),
   setLicense: (ids: string[], license: string) =>

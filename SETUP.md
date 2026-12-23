@@ -96,6 +96,9 @@ The page has five parts:
   **Space on disk** (what takes room, safe cleanups),
   and every component's licence with the credit lines your game must carry ("Built with DINOv3"; exports
   write them into `CREDITS.txt` for you).
+- Under **What this app can do**, **Copy a report for a bug report** first shows a sanitized local report.
+  Review it, then choose **Copy report** to put that text on the clipboard. It excludes paths, model
+  filenames, prompts, credentials, logs and project content; it does not upload anything.
 - Something red you can't fix, or an install that fails twice: send me the activity bar's log.
 
 Model files can live on an external drive. Verification reads the configured location and downloads only missing

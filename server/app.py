@@ -33,6 +33,7 @@ from server import (
     machine,
     models,
     settings,
+    setup_report,
     storage,
     textures,
     thumbs,
@@ -447,6 +448,16 @@ class Token(BaseModel):
 @app.get("/api/setup/machine")
 def machine_check():
     return machine.check()
+
+
+@app.get("/api/setup/report")
+def setup_report_text():
+    """A sanitized, read-only report for a user to inspect before sharing."""
+    return Response(
+        setup_report.report(),
+        media_type="text/plain; charset=utf-8",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.get("/api/setup/folder")

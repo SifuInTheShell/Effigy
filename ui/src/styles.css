@@ -1701,6 +1701,23 @@ button.danger:hover {
 .setup .muted {
   font-size: 14px;
 }
+.setup-report {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin: 10px 0;
+}
+.setup-report .stack {
+  width: 100%;
+  max-width: 760px;
+}
+.setup-report pre {
+  max-height: 320px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
 .cards.caps {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;

@@ -6380,6 +6380,32 @@ function Setup(props: {
   const [presets, setPresets] = useState<Preset[] | null>(null);
   const [hf, setHf] = useState<HfStatus | null>(null);
   const [gpu, setGpu] = useState<Check | null>(null); // M46c: a group this card cannot use is not offered
+  const [supportReport, setSupportReport] = useState<string | null>(null);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState("");
+  const [reportCopied, setReportCopied] = useState("");
+  const prepareReport = async () => {
+    setReportLoading(true);
+    setReportError("");
+    setReportCopied("");
+    setSupportReport(null);
+    try {
+      setSupportReport(await api.setupReport());
+    } catch {
+      setReportError("The report could not be prepared. Try again.");
+    } finally {
+      setReportLoading(false);
+    }
+  };
+  const copyReport = async () => {
+    if (!supportReport) return;
+    try {
+      await navigator.clipboard.writeText(supportReport);
+      setReportCopied("Report copied.");
+    } catch {
+      setReportCopied("Copy failed. Select the report text and copy it manually.");
+    }
+  };
   const checkHf = () => api.hf().then(setHf, () => setHf({ token: false, user: null, access: {}, gated: {} }));
   useEffect(() => {
     checkHf();
@@ -6475,6 +6501,20 @@ function Setup(props: {
         Features marked Ready to use need no further setup. Install any others you want to use. Verify installation is optional: it checks the
         installation and downloads model files only if they are missing or damaged.
       </p>
+      <div className="setup-report">
+        <button onClick={prepareReport} disabled={reportLoading}>
+          {reportLoading ? "Preparing report…" : "Copy a report for a bug report"}
+        </button>
+        {reportError && <p role="alert">{reportError}</p>}
+        {supportReport !== null && (
+          <div className="stack">
+            <p className="muted">Review this sanitized report before copying it.</p>
+            <pre aria-label="Support report preview" tabIndex={0}>{supportReport}</pre>
+            <button className="small" onClick={copyReport}>Copy report</button>
+            <p role="status" aria-live="polite">{reportCopied}</p>
+          </div>
+        )}
+      </div>
       <div className="cards caps">
         {feats.map(({ g, title, what, st }) => {
           const gate = models.find((m) => m.groups.includes(g) && GATED.some(([p]) => m.name.startsWith(p)));

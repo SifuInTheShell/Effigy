@@ -1720,7 +1720,24 @@ test("Setup: a summary, cards with status and install buttons, a gated card, the
     cleaned = r.request().postDataJSON().action;
     return r.fulfill({ json: { ...space, items: space.items.filter((i) => i.action !== "trash"), freed: 4e8 } });
   });
+  let reports = 0;
+  const reportText = "Effigy support report\nGPU: test card\n";
+  await page.route("**/api/setup/report", (r) =>
+    ++reports === 1
+      ? r.fulfill({ status: 503, body: "private backend detail" })
+      : r.fulfill({ contentType: "text/plain", body: reportText }),
+  );
   await page.goto("/#/setup");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.evaluate(() => navigator.clipboard.writeText("clipboard unchanged"));
+  await page.getByRole("button", { name: "Copy a report for a bug report" }).click();
+  await expect(page.getByRole("alert")).toHaveText("The report could not be prepared. Try again.");
+  await page.getByRole("button", { name: "Copy a report for a bug report" }).click();
+  await expect(page.getByLabel("Support report preview")).toHaveText(reportText.trim());
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("clipboard unchanged");
+  await page.getByRole("button", { name: "Copy report" }).click();
+  await expect(page.getByRole("status")).toHaveText("Report copied.");
+  expect((await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, "\n")).toBe(reportText);
   // what can be made now, by the guided setup's sets; everything else optional (UX-12)
   await expect(page.locator(".summary")).toContainText("Nothing is ready yet: the guided setup installs a whole set at once.");
   await expect(page.locator(".summary")).toContainText("Not installed, each optional until you want it: 3D model, Faithful (recommended), 3D model, Fast");
