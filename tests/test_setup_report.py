@@ -6,6 +6,8 @@ from fastapi.testclient import TestClient
 from server import install, jobs, machine, models, settings, setup_report
 from server.app import app
 
+REAL_RUN = subprocess.run  # before any test replaces it
+
 
 def _fake_report(monkeypatch, tmp_path):
     monkeypatch.setattr(
@@ -52,6 +54,10 @@ def _fake_report(monkeypatch, tmp_path):
     )
 
     def run(args, **kwargs):
+        if (
+            args[0] == "uname"
+        ):  # platform.platform() asks uname on Linux and macOS, through subprocess.run
+            return REAL_RUN(args, **kwargs)
         if args[0] == "git":
             return subprocess.CompletedProcess(args, 0, "v0.5.0\n", "")
         if args[-1] == "--version":
@@ -115,6 +121,8 @@ def test_version_probe_timeouts_are_unknown_without_raw_output(monkeypatch, tmp_
     _fake_report(monkeypatch, tmp_path)
 
     def run(args, **kwargs):
+        if args[0] == "uname":
+            return REAL_RUN(args, **kwargs)
         if args[0] == "git":
             return subprocess.CompletedProcess(args, 0, "v0.5.0\n", "")
         raise subprocess.TimeoutExpired(
