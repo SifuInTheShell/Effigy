@@ -227,7 +227,8 @@ owner remove it). The result lists the absolute paths. Export the **checked** ve
 - A 2D asset holds pictures, not models: `create_asset(name, kind="2d")`, or `import_file(path, kind="2d")`
   (the picture is only uploaded: no cut-out, no 3D).
 - Pictures from words: `run_step(asset, null, "brief", {"prompt": ..., "category": "wallpaper"})` (or
-  `picture` (the prompt as it is, nothing added), `background`, `portrait`, `icon`, `item`, `tile`), then `run_step(asset, <brief>, "concepts", {"op": "image", "width":
+  `picture` (the prompt as it is, nothing added), `background`, `portrait`, `icon`, `item`, `ui` (a panel frame
+  to nine-slice), `tile`), then `run_step(asset, <brief>, "concepts", {"op": "image", "width":
   1920, "height": 1088, "count": 4})`: sizes are multiples of 64 from 256 to 2048; `"lora": "pixel"` (or
   `painting`, `drawing`; Setup's 2D styles) gives the look, `"cutout": true` a transparent background (an item or
   a sprite). Outputs `image_<k>.png` and `image.png` (= the first); about 30 s a 1920 × 1088 picture warm.
@@ -314,3 +315,52 @@ owner remove it). The result lists the absolute paths. Export the **checked** ve
   "godot-2d")` writes a SpriteFrames `.tres` and an AnimatedSprite2D `.tscn` (drop it into a scene; README.txt has the
   pixel-perfect settings), `"unreal-2d"` a Paper2D `.paper2dsprites`. A move that does not end where it began plays
   once. Parallax layers, tiles and the in-app editor follow.
+- Collision (research 21's 2D-2): a one-frame sheet (a prop) is exported with its outline traced from its opaque
+  pixels: godot-2d's `.tscn` root is a StaticBody2D with the sprite and a CollisionPolygon2D (change the body's type
+  in Godot as the game needs), unreal-2d adds `<asset>.collision.json`. An animation has none unless
+  `options={"collision": true}`; `{"collision": false}` leaves a prop's out.
+- A set in one atlas (2D-3): `export_atlas([{"asset_id", "version"}, ...], to_folder, name)` packs the sheets of
+  several 2D assets (one version each) into shared pages, each frame trimmed, with a Godot SpriteFrames per asset
+  and a json for other engines, in a new `<to_folder>/<name>_atlas/`. Use it for a level's props or a cast of
+  characters; the per-asset `export` stays for one sprite with its scene.
+- Skeletal clips (research 20 SP1): `run_step(asset, <a picture version>, "rig2d", {"clips": ["idle", "land",
+  "win"], "intensity": 0.5, "size": 256})` makes a rig: one bone for the picture, keyframed clips on it, an additive
+  glow for the win's flash (`look` plays its preview.webp). `export(asset, <rig2d version>, "spine")` writes Spine
+  4.2 JSON + atlas (straight alpha) + images/ for the editor's Import Data; `"godot-skeleton2d"` a Skeleton2D scene
+  with an AnimationPlayer. Clips: idle 2 s looping, float 1.5 s looping, anticipation 1 s looping, land 0.4 s, win 1 s,
+  big_win 2 s, dim 0.3 s, transform 0.8 s, shine 1 s (a bright band sweeping across inside the symbol's outline:
+  it adds a clipping slot, a `shine` bone and slot), each `{"name", "intensity", "duration", "loop"}` to change it;
+  `"template"`: single (the anchor in the middle), pivot-bottom (stands and squashes), pendulum (hangs and sways),
+  stack (a word's letters or a row of cards, split where a column is fully clear: each piece plays the clips in
+  turn; no shine, rays or burst). Win effects (SP4): pulse 1 s looping (the glow breathes), pop 0.6 s (a text pop:
+  in from nothing, a squash, a flash; for a "BIG WIN" picture), rays 2 s looping (light rays turning behind the
+  symbol), burst 1.2 s (10 coins or stars flying out; `"particle": "coin" | "star"`, `"seed"` for other flights).
+  An effect on its own, no picture: `run_step(asset, null, "rig2d", {"kind": "effect", "size": 256})` (rays and a
+  burst round a 256 px symbol). Clips carry events, sound cues (`land`, `ding`, `whoosh`, `coin`; the report's
+  `events`): Spine events in the export, in Godot the scene root's `rig_event(name)` signal. `sparkle` (1.33 s
+  looping): five twinkles over the symbol, each a sequence attachment (frames played in turn). On a version with a
+  sprite sheet (pixelize's, sprites', the pixel editor's frames), `rig2d` makes the body a sequence of its frames
+  (`"tag"` picks the animation; default the first): a flame or a spinning coin drawn as frames, the clips moving it.
+  The report's `budget` lists what a rig uses against its kind's limits; `over` names what is past them (a
+  warning: many such rigs on screen may slow a game).
+  `run_step(asset, <rig version>, "clips2d", {"clips": [...], "replace": false})` changes a rig's clips on the same
+  art. An animated background (SP3): `run_step(asset, <layers version>, "rig2d", {"kind": "background"})`, a bone
+  per parallax layer and the `ambient` clip (8 s looping, near layers sway more than far ones); the same exports.
+- Terrain tilesets (research 21's 2D-5): from two seamless tiles of one asset (`concepts` op `tile`, twice),
+  `run_step(asset, <tile version>, "tileset", {"other": "<the other tile's version>", "names": ["grass", "dirt"]})`
+  makes the 16 Match Corners tiles (`other` null: the tile's edge against nothing); its report says whether every
+  joint holds (`pass`). `export(asset, <tileset version>, "godot-2d")` writes a TileSet a TileMapLayer paints with
+  in terrain mode.
+- Kits (research 21's 2D-7): `make_kit(["a sword", "a shield", "a health potion"], "Kits/Weapons", category="icon",
+  style="pixel", pixel={"height_px": 32, "palette": "pico-8"})` draws each subject as its own 2D asset in that
+  library folder, all with one seed, size and style, cut out, and (with `pixel`) as pixel art on one palette; one
+  after another, about 30 s each. Follow it with `kit_status(kit_id, wait_s=45)`; then `export_atlas` packs the
+  set, or `nineslice` slices UI panels (`category="ui"`).
+- UI panels (research 21's 2D-7): `brief` with `"category": "ui"`, `concepts` with `"cutout": true`, then
+  `run_step(asset, <picture version>, "nineslice", {"key": "image_2"})` trims the panel and finds its nine-slice
+  margins: the widest band of alike columns and rows is what stretches (`found: "alike"`); a painted border with
+  grain gets its margins where the flat middle ends and repeats its edges (`found: "middle"`, `stretch:
+  "tile_fit"`). `look` at preview.png (the margins in magenta, then the panel wide and large): if a corner is cut,
+  run it again with `{"margins": {"left", "top", "right", "bottom"}}` in px (and `"stretch"`: stretch, tile or
+  tile_fit). `export(asset, <nineslice version>, "godot-2d")` writes a NinePatchRect scene and a StyleBoxTexture
+  for buttons, panels and themes; `"unreal-2d"` the margins for a Box brush.

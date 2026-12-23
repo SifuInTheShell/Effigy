@@ -13,7 +13,27 @@ contracts), §6 (never-do) as needed. Install steps are `SETUP.md`; what changed
 
 ---
 
-## 1. Where things stand (2026-11-17: 0.5.0 library folders, batch import, clip packs, RTX 30)
+## 1. Where things stand (2026-12-23: 0.6.0 the 2D workflow and skeletal 2D for Spine and Godot)
+
+- **0.6.0 (2026-12-23)**: `main` since 0.5.0. For users: CHANGELOG "0.6.0" and the manual (the 2D sections, Setup).
+  After pulling: rebuild the UI and restart the app. Built in the cloud (Linux, no GPU): no step ran on a GPU for
+  this release.
+  - **The 2D stack (`sp4-sequences`, merged 2026-12-23 on the owner's call)**: research 21's
+    2D-1 stages, 2D-2 collision, 2D-3 atlas, 2D-5 tilesets, 2D-7 nine-slice and kits; research 20's SP1-SP4
+    skeletal 2D (`rig2d`, `clips2d`, the `spine` and `godot-skeleton2d` exports, the headless Godot harness). CPU
+    checks passed on the laptop (2026-12-04); its GPU session (2026-12-06, `docs/LAPTOP.md` part 10): the kit, the
+    background and the Spine export's structure pass. **Open**: tile transitions in Godot's terrain painter (a wavy
+    edge and hard joins: Godot matches a cell's own terrain; a decision, IMPLEMENTATION "2D-5"), Spine Import Data
+    in the Spine editor; `tests/test_kits.py` needs `.venv-ml`.
+  - **PRs #35 (support report, A2 of #33), #36 (audit fixes), #37 (#35's tests on Linux)** merged; **#34 (C1)**
+    closed as superseded: C1 is on `low-vram`.
+  - **Not in 0.6.0**: `low-vram` (research 19 M73 + M74 and C1; its next laptop run: LAPTOP part 9 "Next run"),
+    `uv-blender-unwrap` (issue #18; renumber M70 → M72 before merging).
+  - Checks for this release (Linux container): `pytest` 581 passed, 5 failed (the container's known
+    `test_cancel_takes_the_steps_children_with_it`, `test_open_starts_blender_when_setup_says_so`,
+    `test_denoise_surface_smooths_noise_keeps_a_crease`, and `test_kits.py`'s two, which need `.venv-ml`); Playwright
+    118 passed, 9 failed (8 texture tests need `.venv-ml`; "At 900 px History docks" fails the same on `main` in the
+    container); ruff and the UI build pass.
 
 - **0.5.0 (2026-11-17)**: the work on `main` from 2026-11-08 to 2026-11-14. For users: CHANGELOG "0.5.0" and the
   manual (sections 3, 8, 12, 13). After pulling: rebuild the UI and restart the app (server and step code changed).

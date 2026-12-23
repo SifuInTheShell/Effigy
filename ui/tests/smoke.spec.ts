@@ -27,10 +27,13 @@ const openCard = (page: Page, name: string) => page.getByRole("link", { name: ne
 const toLibrary = (page: Page) => page.getByRole("navigation").getByRole("link", { name: "Library" }).click();
 // M71: a tool of the strip (the buttons are tabs, so a panel button of the same name is not a second match)
 const TAB_OF: Record<string, string> = {
-  Export: "Finish", Check: "Finish", "Edit the pixels": "Edit", "Upscale or redraw": "Picture", "Fit skeleton": "Character", "Edit skeleton": "Character",
+  Export: "Finish", Check: "Finish", "Edit the pixels": "Animate", "Upscale or redraw": "Clean", "Fit skeleton": "Character", "Edit skeleton": "Character",
   "Ready-made clips": "Character", "From a sentence": "Character", "From a video": "Character", "From a file": "Character", "Connect clips": "Character",
   "Edit animation": "Character", Sprites: "Character", "Prepare model": "Prepare", Clean: "Prepare", Simplify: "Prepare", Bake: "Prepare", "Face from image": "Prepare",
-  "Texture detail": "Prepare", "Another variation": "Generate", Pixelize: "Pixelize", Recolour: "Pixelize", "Check and export": "Finish", Layers: "Layers", Parts: "Prepare",
+  "Texture detail": "Prepare", "Another variation": "Generate", Pixelize: "Clean", Recolour: "Clean", "Check and export": "Finish", Layers: "Parts", Parts: "Prepare",
+  Pictures: "Picture", Tiles: "Parts", "Animate it": "Animate", // research 21's 2D-1: the 2D stages
+  "Nine-slice panel": "Parts", // 2D-7
+  "Skeletal clips": "Animate", // research 20
 };
 const tool = async (page: Page, name: string) => {
   const t = page.getByRole("tab", { name, exact: true });
@@ -216,6 +219,7 @@ async function mockAsset(page: Page, id: string, versions: any[], extra: Record<
     canon: { image: "image.png", gate: "gate.json" },
     depth: { depth: "depth.npz", preview: "preview.png", image: "image.png" },
     layers: { layer_0: "layer_0.png", layer_1: "layer_1.png", layers: "layers.json", bands: "bands.png", preview: "preview.png" },
+    nineslice: { panel: "panel.png", data: "nineslice.json", preview: "preview.png", report: "report.json" },
   };
   const meta = (version: string, step: string, parent: string | null, params: any, out: Record<string, string>) => ({
     version,
@@ -1990,6 +1994,38 @@ test("Library: batch export runs each export, skips the restricted, copies into 
   await page.screenshot({ path: "test-results/m42-batch-done.png" });
 });
 
+test("Library: 2D assets packed into one atlas (research 21's 2D-3)", async ({ page }) => {
+  await mockLibrary(page); // licences, thumbs; the assets below take over
+  const at = "2026-10-09T10:00:00Z";
+  const assets = ["hero", "crate"].map((name) => ({ id: `a2d_${name}`, name, created: at, updated: at, versions: 1, tags: [], licenses: [], kind: "2d" }));
+  const sheet = { version: "010_pixelize", step: "pixelize", parent: null, params: {}, outputs: { sheet: "sheet.png", data: "sheet.json" }, metrics: {}, created: at, restricted: false };
+  await page.route("**/api/assets", (r) => r.fulfill({ json: assets }));
+  for (const a of assets) await page.route(`**/api/assets/${a.id}`, (r) => r.fulfill({ json: { asset: a, versions: [sheet] } }));
+  let body: any = null;
+  await page.route("**/api/export/copy", (r) => r.fulfill({ json: { copied: [], skipped: [] } })); // the folder check
+  await page.route("**/api/export/atlas", (r) => {
+    body = r.request().postDataJSON();
+    const files = ["level_0.png", "a2d_hero.tres", "a2d_crate.tres", "level.json", "README.txt", "CREDITS.txt", "LICENSES.json"];
+    return r.fulfill({ json: { dir: "C:/out/level_atlas", files, packed: body.items, skipped: [] } });
+  });
+  await page.goto("/#/library");
+  await page.getByRole("button", { name: "Select assets" }).click();
+  for (const n of ["hero", "crate"]) await page.getByLabel(`Select ${n}`).check();
+  await page.getByRole("button", { name: "Export selected (2)" }).click();
+  await page.getByLabel("One atlas for all of them", { exact: false }).check();
+  await expect(page.getByRole("list", { name: "What will be exported" })).toContainText("hero: Pixel art");
+  await page.getByLabel("Atlas name").fill("bad name");
+  await page.getByLabel("Folder").fill("C:/out");
+  await expect(page.getByRole("button", { name: "Pack and save" })).toBeDisabled();
+  await page.getByLabel("Atlas name").fill("level");
+  await page.getByRole("button", { name: "Pack and save" }).click();
+  const result = page.getByRole("list", { name: "Result" });
+  await expect(result).toContainText("hero: in the atlas");
+  await expect(result).toContainText("7 files in C:/out/level_atlas");
+  const items = ["a2d_hero", "a2d_crate"].map((asset_id) => ({ asset_id, version: "010_pixelize" }));
+  expect(body).toEqual({ folder: "C:/out", name: "level", items });
+});
+
 test("Library folders: New folder takes the picked assets in, Move out takes them out", async ({ page }) => {
   await mockLibrary(page); // licences, thumbs; the assets and their PATCH come from here
   const at = "2026-10-09T10:00:00Z";
@@ -2994,6 +3030,62 @@ test("New asset: a 2D picture from a description is a 2D asset, a brief and the 
   expect(posted[1]).toEqual(["concepts", { parent: "010_brief", params: { op: "image", width: 1920, height: 1088, count: 2 } }]);
 });
 
+test("New asset: a set drawn alike goes into one library folder, pixel art on one palette (research 21's 2D-7)", async ({ page }) => {
+  await models2d(page, true);
+  const started: any[] = [];
+  let polls = 0;
+  const items = (done: number) =>
+    ["a sword", "a shield"].map((subject, k) => ({ subject, status: k < done ? "done" : "running", ...(k < done && { asset_id: subject.replace(" ", "_"), version: "030_pixelize" }) }));
+  await page.route("**/api/kits", (r) => (started.push(r.request().postDataJSON()), r.fulfill({ status: 202, json: { kit_id: "k1", items: 2, folder: "Kits/Weapons", seed: 7 } })));
+  await page.route("**/api/kits/k1", (r) => {
+    polls += 1;
+    const done = polls > 1 ? 2 : 1;
+    return r.fulfill({ json: { kit_id: "k1", folder: "Kits/Weapons", status: done === 2 ? "done" : "running", items: items(done), counts: done === 2 ? { done: 2 } : { done: 1, running: 1 } } });
+  });
+  await page.goto("/#/new");
+  await page.getByRole("button", { name: "A 2D picture or sprite" }).click();
+  await page.getByRole("button", { name: "A set drawn alike" }).click();
+  await expect(page.getByRole("textbox", { name: "Name (optional)" })).toHaveCount(0); // by role: the Import page's own Name field stays mounted, hidden
+  await page.getByLabel("Subjects, one a line").fill("a sword\n\na shield\n");
+  await expect(page.getByLabel("Library folder")).toHaveValue("Kits/Icons");
+  await page.getByLabel("Library folder").fill("Kits/Weapons");
+  await page.getByLabel("Pixel art, all on one palette (PICO-8)").check();
+  await page.getByLabel("Pixels tall").fill("24");
+  await page.getByRole("button", { name: "Draw 2 alike" }).click();
+  const progress = page.getByRole("status").filter({ hasText: "drawn" });
+  await expect(progress).toContainText("1 of 2 drawn");
+  await expect(progress).toContainText("2 of 2 drawn into the folder Kits/Weapons", { timeout: 10000 });
+  expect(started).toEqual([
+    { subjects: ["a sword", "a shield"], folder: "Kits/Weapons", category: "icon", width: 1024, height: 1024, style: null, cutout: true, pixel: { height_px: 24, palette: "pico-8" } },
+  ]);
+});
+
+test("New asset: a win effect is a rig drawn from nothing, rays and a burst of stars (research 20 SP4)", async ({ page }) => {
+  const created: any[] = [];
+  const posted: [string, any][] = [];
+  await page.route("**/api/assets", (r) =>
+    r.request().method() === "POST" ? (created.push(r.request().postDataJSON()), r.fulfill({ json: { id: "mock_fx", name: "fx", created: "", kind: "2d" } })) : r.fallback(),
+  );
+  await page.route("**/api/assets/mock_fx/steps/*", (r) => {
+    posted.push([r.request().url().split("/").pop()!, r.request().postDataJSON()]);
+    return r.fulfill({ status: 202, json: { job_id: "job-fx" } });
+  });
+  await page.route("**/api/jobs/job-fx", (r) => r.fulfill({ json: { status: "done", version: "010_rig2d" } }));
+  await page.goto("/#/new");
+  await page.getByRole("button", { name: "A 2D picture or sprite" }).click();
+  await page.getByRole("button", { name: "A win effect" }).click();
+  await expect(page.getByLabel("Rays: light rays turn behind it, loops")).toBeChecked();
+  await page.getByLabel("What flies out").selectOption("star");
+  await page.getByLabel("Burst: coins or stars fly out of it").uncheck();
+  await expect(page.getByLabel("What flies out")).toHaveCount(0); // only for a burst
+  await page.getByLabel("Burst: coins or stars fly out of it").check();
+  await page.getByLabel("The symbol's size", { exact: false }).fill("200");
+  await page.getByRole("button", { name: "Make the effect" }).click();
+  await expect.poll(() => posted.length).toBe(1);
+  expect(created).toEqual([{ name: "win effect", kind: "2d" }]);
+  expect(posted[0]).toEqual(["rig2d", { parent: null, params: { kind: "effect", clips: ["rays", "burst"], particle: "star", size: 200, intensity: 0.5 } }]);
+});
+
 test("New asset: a 2D picture from a file is uploaded as it is, no cut-out (M50)", async ({ page }) => {
   const created: any[] = [];
   let steps = 0;
@@ -3041,7 +3133,7 @@ test("2D workspace: pick a picture, pixelize it, play the sheet, recolour from i
   );
   await page.route("**/files/mock_2d/*/palette.gpl", (r) => r.fulfill({ body: "GIMP Palette\nName: mock\n#\n255   0   0 red\n  0   0 255 blue\n", contentType: "text/plain" }));
   await page.goto("/#/asset/mock_2d?version=020_concepts");
-  await expect(page.locator(".stages [aria-current=step]")).toHaveText("Pixelize"); // the 2D row
+  await expect(page.locator(".stages [aria-current=step]")).toHaveText("Clean"); // the 2D row (research 21's stages)
   const strip = page.getByRole("group", { name: "Pictures" });
   await expect(strip.getByRole("button")).toHaveCount(3);
   await strip.getByRole("button", { name: "picture 2" }).click();
@@ -3054,7 +3146,7 @@ test("2D workspace: pick a picture, pixelize it, play the sheet, recolour from i
   expect(posted[0]).toEqual(["pixelize", { key: "image_1", height_px: 64, colors: 16, dither: "none", outline: "darkest", method: "dominant", alpha_cut: 0.5 }]);
   // the result: a sheet played at its own durations, whole-pixel zoom
   await expect(page).toHaveURL(/version=030_pixelize/);
-  await expect(page.locator(".stages [aria-current=step]")).toHaveText("Pixelize");
+  await expect(page.locator(".stages [aria-current=step]")).toHaveText("Animate"); // M71: the tab of the tool it asks for next (Animate it)
   // the 3D viewer's own time bar and Animation menu (one interface)
   await expect(page.getByRole("combobox", { name: "Animation" })).toContainText("Play: walk");
   await page.getByRole("group", { name: "Time" }).getByRole("button", { name: "Pause" }).click();
@@ -3415,6 +3507,68 @@ test("2D workspace: a tile shows repeated with its seams, makes pixel art in who
   await page.getByRole("button", { name: "Make pixel art" }).click();
   await expect.poll(() => posted.length).toBe(1);
   expect(posted[0]).toEqual(["pixelize", { height_px: 16, colors: 16, dither: "none", method: "median", alpha_cut: 0.5 }]); // not pixel-style
+});
+
+test("2D workspace: a UI panel is sliced into nine, its margins moved and sliced again (research 21's 2D-7)", async ({ page }) => {
+  await models2d(page, true);
+  const posted = await mockAsset(
+    page,
+    "mock_panel",
+    [
+      { version: "010_brief", step: "brief", parent: null, params: { prompt: "a wooden menu frame", category: "ui" }, outputs: { brief: "brief.yaml" } },
+      { version: "020_concepts", step: "concepts", parent: "010_brief", params: { op: "image", width: 1280, height: 960, count: 1, cutout: true }, outputs: { image: "image.png" } },
+      {
+        version: "030_nineslice",
+        step: "nineslice",
+        parent: "020_concepts",
+        params: {},
+        outputs: { panel: "panel.png", data: "nineslice.json", preview: "preview.png", report: "report.json" },
+        metrics: { size: [256, 192], margins: { left: 10, top: 10, right: 10, bottom: 10 }, stretch: "stretch", found: "alike", least_size: [20, 20] },
+      },
+    ],
+    { kind: "2d" },
+  );
+  await page.goto("/#/asset/mock_panel?version=020_concepts");
+  await tool(page, "Nine-slice panel");
+  await page.getByRole("button", { name: "Find the margins" }).click();
+  await expect.poll(() => posted.length).toBe(1);
+  expect(posted[0]).toEqual(["nineslice", {}]);
+  await page.goto("/#/asset/mock_panel?version=030_nineslice");
+  await expect(page.locator(".stages [aria-current=step]")).toHaveText("Finish");
+  const panel = page.locator("aside.panel");
+  await expect(panel.getByRole("heading", { name: "Nine-slice panel" })).toBeVisible();
+  await expect(panel).toContainText("Margins 10, 10, 10, 10 px");
+  await tool(page, "Nine-slice panel");
+  await page.getByLabel("Left (px)").fill("12");
+  await page.getByLabel("Edges and middle").selectOption("tile_fit");
+  await page.getByRole("button", { name: "Slice again" }).click();
+  await expect.poll(() => posted.length).toBe(2);
+  expect(posted[1]).toEqual(["nineslice", { margins: { left: 12, top: 10, right: 10, bottom: 10 }, stretch: "tile_fit", size: 256 }]);
+});
+
+test("2D workspace: a sheet of frames becomes a rig whose body plays them, with sparkles; a rig over its budget says so (research 20 SP4)", async ({ page }) => {
+  await models2d(page, true);
+  const sheet = { frames: "frames", sheet: "sheet.png", data: "sheet.json", preview: "preview.png", report: "report.json" };
+  const budget = { counts: { bones: 30, slots: 20, pictures: 12, corners: 0, pages: 1 }, limits: { bones: 24, slots: 32, pictures: 64, corners: 64, pages: 1 }, over: ["bones"] };
+  const posted = await mockAsset(
+    page,
+    "mock_flame",
+    [
+      { version: "010_pixelize", step: "pixelize", parent: null, params: { height_px: 16 }, outputs: sheet, metrics: { frames: 6 } },
+      { version: "020_rig2d", step: "rig2d", parent: "010_pixelize", params: {}, outputs: { rig: "rig2d.json", preview: "preview.webp" }, metrics: { kind: "symbol", template: "single", bones: 30, clips: { idle: {} }, budget } },
+    ],
+    { kind: "2d" },
+  );
+  await page.goto("/#/asset/mock_flame?version=010_pixelize");
+  await tool(page, "Skeletal clips");
+  await expect(page.locator("#skeletal")).toContainText("its frames playing in turn");
+  await expect(page.locator("option", { hasText: "Letters or cards" })).toHaveJSProperty("disabled", true); // frames: no stack
+  await page.getByLabel("Sparkle: twinkles over it, loops").check();
+  await page.getByRole("button", { name: "Make the rig" }).click();
+  await expect.poll(() => posted.length).toBe(1);
+  expect(posted[0]).toEqual(["rig2d", { clips: ["idle", "land", "win", "sparkle"], intensity: 0.5, size: 256, template: "single" }]);
+  await page.goto("/#/asset/mock_flame?version=020_rig2d");
+  await expect(page.locator("aside.panel")).toContainText("Over its budget: bones 30 of 24");
 });
 
 test("2D workspace: a background becomes parallax layers (depth, then layers); the layers scroll, name their speeds and have their check (M55)", async ({ page }) => {

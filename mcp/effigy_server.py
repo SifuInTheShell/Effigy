@@ -133,6 +133,10 @@ STEP_LABELS = {
     "pixelize": "Pixel art",
     "redraw": "Redrawn picture",
     "sprites": "Sprites",
+    "rig2d": "Skeletal rig",
+    "clips2d": "Skeletal clips changed",
+    "tileset": "Terrain tileset",
+    "nineslice": "Nine-slice panel",
 }
 PROFILES = {
     "godot": "Godot",
@@ -842,8 +846,12 @@ def export(
     ctx: Context = None,
 ) -> dict:
     """Use this to export a version for godot|unreal|unity|web|print|obj, or a sprite sheet (pixelize,
-    sprites) for godot-2d|unreal-2d, or profile textures for a standalone/model material ZIP and individual maps.
-    options: lods, collision; textures takes material (slot index). Includes CREDITS.txt + LICENSES.json. to_folder: an existing absolute directory; the files are
+    sprites), a tile, a terrain tileset or a nine-slice UI panel (nineslice) for godot-2d|unreal-2d, or a
+    skeletal rig (rig2d) for spine|godot-skeleton2d, or profile textures for a standalone/model material ZIP and
+    individual maps.
+    options: lods, collision; textures takes material (slot index). For a sprite sheet, collision traces its
+    outline (default on for one frame, a prop; off for an animation): godot-2d's scene becomes a StaticBody2D
+    with a CollisionPolygon2D, unreal-2d gets <asset>.collision.json. Includes CREDITS.txt + LICENSES.json. to_folder: an existing absolute directory; the files are
     also copied into a new <asset>_<profile> folder in it (an existing one is refused). Returns {status,
     version, files}, or running + job_id."""
     target = None
@@ -901,6 +909,64 @@ def export(
             ) from None
         files = [str(d) for d in dests]
     return out | {"files": files}
+
+
+@server.tool(annotations=ADD)
+def export_atlas(items: list[dict], to_folder: str, name: str, page: int = 2048) -> dict:
+    """Use this to put several 2D assets' sprites into one texture atlas for a game (a set: a level's props, a
+    cast of characters). items: [{"asset_id", "version"}], one version an asset, each pixel art or sprites (a
+    sheet: pixelize, sprites). Every frame is trimmed to what is opaque in it and packed onto shared pages of up
+    to `page` px (256-4096); written into a new <to_folder>/<name>_atlas/ (an existing absolute directory; an
+    existing atlas folder is refused): <name>_<k>.png pages, <asset>.tres per asset (a Godot SpriteFrames on the
+    pages), <name>.json (every frame's page, place, trim and duration, and the tags) for other engines, README.txt,
+    CREDITS.txt, LICENSES.json. Restricted versions are left out (listed in skipped). Returns {dir, files,
+    packed, skipped}."""
+    body = {"folder": to_folder, "name": name, "items": items, "page": page}
+    return api("POST", "/api/export/atlas", body)
+
+
+@server.tool(annotations=ADD)
+def make_kit(
+    subjects: list[str],
+    folder: str,
+    category: str = "icon",
+    width: int = 1024,
+    height: int = 1024,
+    style: str = "",
+    seed: int | None = None,
+    cutout: bool = True,
+    pixel: dict | None = None,
+) -> dict:
+    """Use this to draw a set of 2D things alike, an icon or item set or UI panels: each of `subjects` (1-32 short
+    descriptions: "a sword", "a shield") becomes a 2D asset in the library folder `folder` ("Kits/Weapons") with its
+    brief (`category`: icon | item | ui | portrait | picture) and one picture of width x height (multiples of 64,
+    256-2048), all with the same `style` ("" | pixel | painting | drawing), `seed` (random when null; returned) and
+    cut out. `pixel`: pixelize's params for each picture, e.g. {"height_px": 32, "palette": "pico-8"}, so they share
+    one palette. One subject after another (about 30 s each warm); a failed subject never stops the rest, bad params
+    stop the kit. Returns {kit_id, items, folder, seed}: follow it with kit_status; then export_atlas packs the set
+    (pixel art) or nineslice slices UI panels."""
+    body = {
+        "subjects": subjects,
+        "folder": folder,
+        "category": category,
+        "width": width,
+        "height": height,
+    }
+    body |= {"style": style or None, "seed": seed, "cutout": cutout, "pixel": pixel}
+    return api("POST", "/api/kits", body)
+
+
+@server.tool(annotations=READ)
+def kit_status(kit_id: str, wait_s: float = 0) -> dict:
+    """Use this to follow a make_kit: waits up to wait_s (0-45) for it to finish; returns {status: running | done |
+    cancelled, folder, counts, items: [{subject, status: queued | running | done | failed | cancelled, asset_id?,
+    version? (the last made: the picture, or its pixel art), error?}]}."""
+    end = time.monotonic() + max(0.0, min(wait_s, 45.0))
+    while (k := api("GET", f"/api/kits/{_q(kit_id)}"))["status"] == "running":
+        if time.monotonic() >= end:
+            break
+        time.sleep(1)
+    return k
 
 
 # --- Blender ----------------------------------------------------------------------------------

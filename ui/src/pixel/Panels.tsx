@@ -1,7 +1,7 @@
 // The 2D track's panels (research 15 §5, M50/M51): pictures from a description (concepts op image), pixel art from a
 // picture or frames (pixelize), the palette and a recolour. Plain forms over the steps; the chain runs and opens them.
 import { useEffect, useState } from "react";
-import { api, fileUrl, type Meta } from "../api";
+import { api, fileUrl, type KitStatus, type Meta } from "../api";
 import { useBusy } from "../hooks";
 import { ancestors } from "../workflow";
 import { is2D, pictureKeys } from "./View";
@@ -17,6 +17,7 @@ export const KINDS_2D: [string, string, string, string][] = [
   ["portrait", "Portrait", "head and shoulders on a plain background", "1:1"],
   ["icon", "Icon", "one bold shape on a plain background", "1:1"],
   ["item", "Item or sprite", "one object, side view, cut out", "1:1"],
+  ["ui", "UI panel", "a frame for menus and buttons, cut out, to nine-slice", "4:3"],
   ["tile", "Seamless tile", "a material that repeats in every direction: a wall, a floor", "512"],
 ];
 // steps/concepts.py: multiples of 64, 256 to 2048
@@ -39,7 +40,128 @@ const STYLES: [string, string][] = [
   ["painting", "Classic painting"],
   ["drawing", "Children's drawing"],
 ];
-const CUT = new Set(["item", "icon"]); // kinds cut out by default
+const CUT = new Set(["item", "icon", "ui"]); // kinds cut out by default
+
+// research 21's 2D-7: the kinds a kit draws, one thing each (server/kits.py's categories)
+const KIT_KINDS = KINDS_2D.filter(([id]) => ["icon", "item", "ui", "portrait"].includes(id));
+const KIT_FOLDER: Record<string, string> = { icon: "Kits/Icons", item: "Kits/Items", ui: "Kits/UI", portrait: "Kits/Portraits" };
+
+/** Research 21's 2D-7: several subjects drawn alike (one kind, size, style and seed, each cut out; pixel art on one
+ * palette if asked) into one library folder, one after another (server/kits.py). */
+export function KitForm(props: { missing: (group: string) => boolean; onError: (e: unknown) => void }) {
+  const [busy, run] = useBusy();
+  const [subjects, setSubjects] = useState("");
+  const [kind, setKind] = useState("icon");
+  const [folder, setFolder] = useState(KIT_FOLDER.icon);
+  const [size, setSize] = useState("1:1");
+  const [style, setStyle] = useState("");
+  const [pixel, setPixel] = useState(false);
+  const [tall, setTall] = useState(32);
+  const [kit, setKit] = useState<KitStatus | null>(null);
+  const list = subjects.split("\n").map((s) => s.trim()).filter(Boolean);
+  const [, , w, h] = SIZES.find(([id]) => id === size) ?? SIZES[2];
+  const ok = list.length >= 1 && list.length <= 32 && list.every((s) => s.length <= 200) && !!folder.trim() && (!pixel || (tall >= 8 && tall <= 256));
+  useEffect(() => {
+    if (kit?.status !== "running") return;
+    const t = setTimeout(() => api.kit(kit.kit_id).then(setKit, props.onError), 2000);
+    return () => clearTimeout(t);
+  }, [kit]);
+  if (props.missing("concepts"))
+    return (
+      <>
+        <p className="note warn">The picture model's files weren't found.</p>
+        <a className="button primary" href={setupAt("concepts")}>
+          Set up concept images
+        </a>
+      </>
+    );
+  const start = () =>
+    run(async () => {
+      try {
+        const settings = { subjects: list, folder: folder.trim(), category: kind, width: w, height: h, style: style || null, cutout: true };
+        const started = await api.startKit({ ...settings, pixel: pixel ? { height_px: tall, palette: "pico-8" } : null });
+        setKit(await api.kit(started.kit_id));
+      } catch (e) {
+        props.onError(e);
+      }
+    });
+  const failed = kit?.items.filter((i) => i.status === "failed") ?? [];
+  return (
+    <>
+      <label>
+        Subjects, one a line
+        <textarea rows={5} placeholder={"a sword\na shield\na health potion"} value={subjects} onChange={(e) => setSubjects(e.target.value)} />
+      </label>
+      <label>
+        Kind
+        <select
+          value={kind}
+          onChange={(e) => {
+            setKind(e.target.value);
+            setFolder(KIT_FOLDER[e.target.value]);
+          }}
+        >
+          {KIT_KINDS.map(([id, title]) => (
+            <option key={id} value={id}>
+              {title}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Library folder
+        <input value={folder} onChange={(e) => setFolder(e.target.value)} />
+      </label>
+      <label>
+        Size
+        <select value={size} onChange={(e) => setSize(e.target.value)}>
+          {SIZES.filter(([id]) => id !== "custom").map(([id, title]) => (
+            <option key={id} value={id}>
+              {title}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Style
+        <select value={style} onChange={(e) => setStyle(e.target.value)}>
+          {STYLES.map(([id, title]) => (
+            <option key={id} value={id} disabled={!!id && props.missing("styles")}>
+              {title}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="choice">
+        <input type="checkbox" checked={pixel} onChange={(e) => setPixel(e.target.checked)} />
+        <span>Pixel art, all on one palette (PICO-8)</span>
+      </label>
+      {pixel && (
+        <label>
+          Pixels tall
+          <input type="number" min={8} max={256} value={tall} onChange={(e) => setTall(Number(e.target.value))} />
+        </label>
+      )}
+      <p className="muted">One seed for all of them, each cut out, one after another (about half a minute each).</p>
+      <button className="primary" disabled={busy || !ok || kit?.status === "running"} onClick={start}>
+        {list.length > 1 ? `Draw ${list.length} alike` : "Draw them alike"}
+      </button>
+      {kit && (
+        <div role="status" className="stack">
+          <p className="muted">
+            {kit.status === "running"
+              ? `${kit.counts.done ?? 0} of ${kit.items.length} drawn…`
+              : `${kit.counts.done ?? 0} of ${kit.items.length} drawn into the folder ${kit.folder}. In the Library, select them and pack them into one atlas.`}
+          </p>
+          {failed.map((i) => (
+            <p key={i.subject} className="note warn">{`${i.subject}: ${i.error ?? "failed"}`}</p>
+          ))}
+          {kit.status === "running" && <button onClick={() => api.kitCancel(kit.kit_id).catch(props.onError)}>Stop after this one</button>}
+        </div>
+      )}
+    </>
+  );
+}
 
 /** The picture settings: kind, size, how many, style, cut-out. `onRun` gets the kind and the concepts params. */
 export function PictureForm(props: {
@@ -695,6 +817,303 @@ const isLayerable = (v: Meta) =>
 export const redrawable = (v: Meta) => isLayerable(v) || v.step === "redraw";
 
 /** M71: which tools the 2D strip offers for a version (the same rules Actions2D had for its sections), and the one it asks for first. */
+/** Research 21's 2D-5: this tile and another (or nothing) into the 16 corner tiles of a terrain set (steps/tileset.py). */
+function TransitionsForm(props: { asset: string; version: Meta; versions: Meta[]; chain: Chain }) {
+  const [busy, run] = useBusy();
+  const others = props.versions.filter((x) => x.outputs.tile && x.version !== props.version.version);
+  const [other, setOther] = useState(others.at(-1)?.version ?? "");
+  const [names, setNames] = useState(["grass", "dirt"]);
+  const [edge, setEdge] = useState(0.15);
+  const ok = names.every((n) => n.trim().length > 0 && n.trim().length <= 32);
+  return (
+    <section className="stack" id="transitions">
+      <h3>Tile transitions</h3>
+      <p className="muted">Where this tile meets the other: the 16 tiles Godot's terrain painter needs, each corner one terrain or the other.</p>
+      <label>
+        The other terrain
+        <select value={other} onChange={(e) => setOther(e.target.value)}>
+          {others.map((x) => (
+            <option key={x.version} value={x.version}>
+              {`Tile ${x.version.slice(0, 3)}`}
+            </option>
+          ))}
+          <option value="">Nothing (an edge against the background)</option>
+        </select>
+      </label>
+      {[0, 1].map((k) => (
+        <label key={k}>
+          {k ? "Its name" : "This tile's name"}
+          <input type="text" value={names[k]} onChange={(e) => setNames((n) => n.map((x, i) => (i === k ? e.target.value : x)))} />
+        </label>
+      ))}
+      <label>
+        Ragged edge {edge.toFixed(2)}
+        <input type="range" min={0} max={0.3} step={0.01} value={edge} onChange={(e) => setEdge(Number(e.target.value))} />
+      </label>
+      <button disabled={busy || !ok} onClick={() => run(() => props.chain(props.asset, props.version.version, [["tileset", { other: other || null, names: names.map((n) => n.trim()), edge }]]))}>
+        Make the 16 tiles
+      </button>
+    </section>
+  );
+}
+
+const SIDES = ["left", "top", "right", "bottom"] as const;
+type Margins = Record<(typeof SIDES)[number], number>;
+const STRETCH_2D: [string, string][] = [
+  ["auto", "As found"],
+  ["stretch", "Stretch the edges"],
+  ["tile", "Repeat the edges"],
+  ["tile_fit", "Repeat the edges, whole times"],
+];
+
+/** Research 21's 2D-7: this picture as a nine-slice UI panel (steps/nineslice.py); on a panel, its margins moved and
+ * sliced again from the same picture. */
+function NineSliceForm(props: { asset: string; version: Meta; versions: Meta[]; picked: string; chain: Chain }) {
+  const [busy, run] = useBusy();
+  const v = props.version;
+  const sliced = !!v.outputs.panel;
+  const found = v.metrics?.margins as Margins | undefined;
+  const [margins, setMargins] = useState<Margins>(found ?? { left: 0, top: 0, right: 0, bottom: 0 });
+  const [stretch, setStretch] = useState(String(v.metrics?.stretch ?? "auto"));
+  const from = sliced ? v.parent : v.version; // slicing again reads the picture the panel came from
+  const key = sliced ? (v.params.key ? { key: v.params.key } : {}) : v.outputs[props.picked] ? { key: props.picked } : {};
+  const ok = SIDES.every((s) => Number.isInteger(margins[s]) && margins[s] >= 0);
+  return (
+    <section className="stack" id="nineslice">
+      <h3>{sliced ? "Move the margins" : "Nine-slice panel"}</h3>
+      <p className="muted">
+        {sliced
+          ? `The magenta lines are the margins (found: ${String(v.metrics?.found ?? "")}). Move them so no corner is cut, then slice again.`
+          : "A UI panel whose corners stay as they are while the edges and middle stretch: for buttons, menus and dialogs."}
+      </p>
+      {sliced &&
+        SIDES.map((s) => (
+          <label key={s}>
+            {`${s[0].toUpperCase()}${s.slice(1)} (px)`}
+            <input type="number" min={0} value={margins[s]} onChange={(e) => setMargins((m) => ({ ...m, [s]: Number(e.target.value) }))} />
+          </label>
+        ))}
+      {sliced && (
+        <label>
+          Edges and middle
+          <select value={stretch} onChange={(e) => setStretch(e.target.value)}>
+            {STRETCH_2D.map(([id, text]) => (
+              <option key={id} value={id}>
+                {text}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <button
+        disabled={busy || !from || !ok}
+        onClick={() =>
+          run(() => props.chain(props.asset, from, [["nineslice", sliced ? { margins, stretch, ...key, size: v.params.size ?? 256 } : { ...key }]]))
+        }
+      >
+        {sliced ? "Slice again" : "Find the margins"}
+      </button>
+    </section>
+  );
+}
+
+// steps/_clips2d.py's clips (research 20 §10's names); the first three are a new rig's
+const CLIPS_2D: [string, string][] = [
+  ["idle", "Idle: breathes (a pendulum sways), loops"],
+  ["land", "Land: drops in and squashes"],
+  ["win", "Win: hops, pulses and flashes"],
+  ["float", "Float: bobs up and down, loops"],
+  ["anticipation", "Anticipation: trembles, loops"],
+  ["big_win", "Big win: four hops, two pulses, two flashes"],
+  ["dim", "Dim: darkens, a losing symbol"],
+  ["transform", "Transform: turns edge-on and back, a wild expanding"],
+  ["shine", "Shine: a bright band sweeps across, inside its outline"],
+  ["pulse", "Pulse: glows brighter and back, loops"],
+  ["pop", "Pop: pops in, squashes and flashes (a word or a title)"],
+  ["rays", "Rays: light rays turn behind it, loops"],
+  ["burst", "Burst: coins or stars fly out of it"],
+  ["sparkle", "Sparkle: twinkles over it, loops"],
+];
+type Budget = { counts: Record<string, number>; limits: Record<string, number>; over: string[] }; // rig2d's report (SP4)
+const OWN_PARTS = ["shine", "rays", "burst", "sparkle"]; // _clips2d.OWN_PARTS: they add parts, so not on a stack
+const PARTICLES: [string, string][] = [
+  ["coin", "Coins"],
+  ["star", "Stars"],
+];
+const TEMPLATES_2D: [string, string][] = [
+  ["single", "In the middle"],
+  ["pivot-bottom", "Standing on its bottom"],
+  ["pendulum", "Hanging from its top"],
+  ["stack", "Letters or cards: each piece in turn"],
+];
+
+/** Research 20 SP1: a symbol's skeletal rig and clips from this picture (steps/rig2d.py); on a rig, its clips
+ * changed on the same art (SP2, steps/clips2d.py). */
+// research 20 SP3: a background rig's clips (steps/_clips2d.py's BACKGROUND)
+const CLIPS_BACKGROUND: [string, string][] = [["ambient", "Ambient: a slow camera sway, near layers more than far ones, loops"]];
+// research 20 SP4: an effect's clips (steps/_clips2d.py's EFFECT), drawn without a picture
+const CLIPS_EFFECT = CLIPS_2D.filter(([id]) => ["rays", "burst", "sparkle"].includes(id));
+
+/** Research 20 SP4: a win effect on its own (rig2d kind effect, no picture): light rays and a burst of coins or
+ * stars round a symbol of `size` px, to lay behind and over any symbol in the game. `onRun` gets rig2d's params. */
+export function EffectForm(props: { busy: boolean; onRun: (params: Record<string, unknown>) => void }) {
+  const [clips, setClips] = useState(["rays", "burst"]);
+  const [particle, setParticle] = useState("coin");
+  const [size, setSize] = useState(256);
+  const [intensity, setIntensity] = useState(0.5);
+  return (
+    <div className="stack">
+      <p className="muted">Drawn here, no picture needed: a separate rig to play behind and over a symbol. Finish exports it for Spine or Godot.</p>
+      <fieldset>
+        <legend>Clips</legend>
+        {CLIPS_EFFECT.map(([id, text]) => (
+          <label key={id} className="choice">
+            <input
+              type="checkbox"
+              checked={clips.includes(id)}
+              onChange={(e) => setClips((c) => CLIPS_EFFECT.map(([x]) => x).filter((x) => (x === id ? e.target.checked : c.includes(x))))}
+            />
+            <span>{text}</span>
+          </label>
+        ))}
+      </fieldset>
+      {clips.includes("burst") && (
+        <label>
+          What flies out
+          <select value={particle} onChange={(e) => setParticle(e.target.value)}>
+            {PARTICLES.map(([id, text]) => (
+              <option key={id} value={id}>
+                {text}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <label>
+        Strength {intensity.toFixed(1)}
+        <input type="range" min={0.1} max={1} step={0.1} value={intensity} onChange={(e) => setIntensity(Number(e.target.value))} />
+      </label>
+      <label>
+        The symbol's size (px): the rays reach past it
+        <input type="number" min={16} max={2048} value={size} onChange={(e) => setSize(Number(e.target.value))} />
+      </label>
+      <button disabled={props.busy || !clips.length || !(size >= 16 && size <= 2048)} onClick={() => props.onRun({ kind: "effect", clips, particle, size, intensity })}>
+        {props.busy ? "Working…" : "Make the effect"}
+      </button>
+    </div>
+  );
+}
+
+function SkeletalForm(props: { asset: string; version: Meta; picked: string; chain: Chain }) {
+  const [busy, run] = useBusy();
+  const rigged = !!props.version.outputs.rig;
+  const backdrop = !!props.version.outputs.layers || props.version.metrics?.kind === "background"; // SP3: parallax layers
+  const effect = props.version.metrics?.kind === "effect"; // SP4: rays and a burst on their own
+  const frames = !rigged && !!props.version.outputs.sheet && !props.version.outputs.image; // SP4 part 2: a sequence
+  const offered = backdrop ? CLIPS_BACKGROUND : effect ? CLIPS_EFFECT : CLIPS_2D;
+  const [clips, setClips] = useState<string[]>(rigged ? [] : backdrop ? ["ambient"] : ["idle", "land", "win"]);
+  const [template, setTemplate] = useState(rigged ? String(props.version.metrics?.template ?? "single") : "single"); // a rig: its own
+  const [particle, setParticle] = useState("coin");
+  const flies = clips.includes("burst") && !(rigged && "burst" in ((props.version.metrics?.clips as Record<string, unknown>) ?? {})); // a rig's burst keeps its picture
+  const [replace, setReplace] = useState(false);
+  const [intensity, setIntensity] = useState(0.5);
+  const [size, setSize] = useState(256);
+  const key = props.version.outputs[props.picked] ? { key: props.picked } : {}; // the picked picture of a set, never a default this version lacks
+  const toggle = (id: string, on: boolean) => setClips((c) => offered.map(([x]) => x).filter((x) => (x === id ? on : c.includes(x))));
+  return (
+    <section className="stack" id="skeletal">
+      <h3>{rigged ? "Change the clips" : backdrop ? "Animated background" : "Skeletal clips"}</h3>
+      <p className="muted">
+        {rigged
+          ? "Add clips to this rig, or make it again with only these; the art and the bones stay."
+          : backdrop
+            ? "Each layer on its own bone, moving by its depth; Finish exports it for Spine or Godot."
+            : frames
+              ? "One bone for the whole animation, its frames playing in turn (a sequence), keyframed clips moving it; Finish exports it for Spine or Godot."
+              : "One bone for the whole picture and keyframed clips on it, as slot symbols move; Finish exports it for Spine or Godot."}
+      </p>
+      {!rigged && !backdrop && (
+        <label>
+          Where it moves from
+          <select
+            value={template}
+            onChange={(e) => {
+              setTemplate(e.target.value);
+              if (e.target.value === "stack") setClips((c) => c.filter((x) => !OWN_PARTS.includes(x))); // its pieces move apart
+            }}
+          >
+            {TEMPLATES_2D.map(([id, text]) => (
+              <option key={id} value={id} disabled={id === "stack" && frames}>
+                {text}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {rigged && (
+        <label className="choice">
+          <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
+          <span>Only these clips (drop the others)</span>
+        </label>
+      )}
+      <fieldset>
+        <legend>Clips</legend>
+        {offered.map(([id, text]) => (
+          <label key={id} className="choice">
+            <input type="checkbox" checked={clips.includes(id)} disabled={OWN_PARTS.includes(id) && template === "stack"} onChange={(e) => toggle(id, e.target.checked)} />
+            <span>{text}</span>
+          </label>
+        ))}
+      </fieldset>
+      {flies && (
+        <label>
+          What flies out
+          <select value={particle} onChange={(e) => setParticle(e.target.value)}>
+            {PARTICLES.map(([id, text]) => (
+              <option key={id} value={id}>
+                {text}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <label>
+        Strength {intensity.toFixed(1)}
+        <input type="range" min={0.1} max={1} step={0.1} value={intensity} onChange={(e) => setIntensity(Number(e.target.value))} />
+      </label>
+      {!rigged && !backdrop && (
+        <label>
+          Size (px, the longer side)
+          <input type="number" min={16} max={2048} value={size} onChange={(e) => setSize(Number(e.target.value))} />
+        </label>
+      )}
+      <button
+        disabled={busy || !clips.length || !(size >= 16 && size <= 2048)}
+        onClick={() =>
+          run(() =>
+            props.chain(props.asset, props.version.version, [
+              rigged
+                ? ["clips2d", { clips, intensity, replace, ...(flies ? { particle } : {}) }]
+                : backdrop
+                  ? ["rig2d", { kind: "background", clips, intensity }]
+                  : ["rig2d", { clips, intensity, size, template, ...key, ...(flies ? { particle } : {}) }],
+            ]),
+          )
+        }
+      >
+        {rigged ? "Change the clips" : backdrop ? "Make the background rig" : "Make the rig"}
+      </button>
+    </section>
+  );
+}
+
+/** Research 20: what a skeletal rig is made from: a picture, parallax layers, a sheet of frames (SP4's part 2: the
+ * body a sequence), or a rig (its clips changed). */
+function skeletal(v: Meta): boolean {
+  const frames = !!v.outputs.sheet && !!v.outputs.data && !v.outputs.image;
+  return !!v.outputs.rig || !!v.outputs.layers || ((!!v.outputs.image || frames) && !v.outputs.tile && !["layers", "depth"].includes(v.step));
+}
+
 export function tools2D(versions: Meta[], v: Meta, editor: boolean, kind?: string): { on: Record<string, boolean>; rec: string } {
   const parent = versions.find((x) => x.version === v.parent);
   const brief = v.step === "brief" || parent?.step === "brief";
@@ -712,12 +1131,15 @@ export function tools2D(versions: Meta[], v: Meta, editor: boolean, kind?: strin
     animate,
     layers: layerable || v.step === "depth" || (v.step === "layers" && !!parent),
     editor: editor && (v.step === "pixelize" || v.step === "sprites"),
+    skeletal: skeletal(v), // research 20
+    transitions: !!v.outputs.tile, // research 21's 2D-5
+    nineslice: !!v.outputs.panel || (!!(v.outputs.image || pictureKeys(v).length) && !v.outputs.tile && !["layers", "depth", "brief"].includes(v.step)), // 2D-7
     finish2d: is2D(v) || v.step === "validate" || v.step === "export",
   };
   const rec =
     v.step === "brief"
       ? "pictures"
-      : ["validate", "export", "layers", "sprites"].includes(v.step) || v.outputs.tile
+      : ["validate", "export", "layers", "sprites", "rig2d", "clips2d", "tileset", "nineslice"].includes(v.step) || v.outputs.tile
         ? "finish2d"
         : v.step === "depth" || (layerable && stage)
           ? "layers"
@@ -813,6 +1235,38 @@ export function Actions2D(props: {
           <h3>Pixel art</h3>
           <PixelInfo asset={props.asset} version={v} />
         </section>
+      )}
+      {(v.step === "rig2d" || v.step === "clips2d") && (
+        <section className="stack">
+          <h3>Skeletal rig</h3>
+          <p className="muted">
+            {`${Object.keys((v.metrics?.clips as Record<string, unknown>) ?? {}).join(", ")} on ${v.metrics?.bones ?? 1} bone(s). Export it for Spine or Godot in Finish.`}
+          </p>
+          {!!(v.metrics?.budget as Budget | undefined)?.over.length && (
+            <p className="warn" role="status">
+              {`Over its budget: ${(v.metrics!.budget as Budget).over.map((k) => `${k} ${(v.metrics!.budget as Budget).counts[k]} of ${(v.metrics!.budget as Budget).limits[k]}`).join(", ")}. Many on screen at once may slow a game.`}
+            </p>
+          )}
+        </section>
+      )}
+      {v.step === "tileset" && (
+        <section className="stack">
+          <h3>Terrain tileset</h3>
+          <p className="muted">{`16 tiles of ${(v.metrics?.names as string[] | undefined)?.join(" and ") ?? "two terrains"} for Godot's terrain painter (Match Corners). Export it in Finish.`}</p>
+        </section>
+      )}
+      {v.step === "nineslice" && (
+        <section className="stack">
+          <h3>Nine-slice panel</h3>
+          <p className="muted">{`Margins ${SIDES.map((s) => (v.metrics?.margins as Margins | undefined)?.[s] ?? "?").join(", ")} px (left, top, right, bottom); never drawn under ${(v.metrics?.least_size as number[] | undefined)?.join(" × ") ?? "its margins"}. Export it in Finish.`}</p>
+        </section>
+      )}
+      {show("transitions") && !!v.outputs.tile && <TransitionsForm asset={props.asset} version={v} versions={props.versions} chain={props.chain} />}
+      {show("nineslice") && (
+        <NineSliceForm key={v.version} asset={props.asset} version={v} versions={props.versions} picked={props.picked} chain={props.chain} />
+      )}
+      {show("skeletal") && skeletal(v) && (
+        <SkeletalForm key={v.version} asset={props.asset} version={v} picked={props.picked} chain={props.chain} />
       )}
       {show("animate") && animate && <AnimateIt {...props} primary={v.step === "pixelize"} />}
       {show("editor") && props.onEdit && (v.step === "pixelize" || v.step === "sprites") && (

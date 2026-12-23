@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { api, fileUrl, waitJob, type Asset, type BlenderSetup, type ClipPack, type PortInfo, type TrashEntry, type CopyResult, type Check, type Drive, type Env, type FitQuality, type Folder, type HfStatus, type Libraries, type JobStatus, type Licence, type Meta, type Model, type AgentSetup, type Preset, type Presets, type Storage, type StorageItem } from "./api";
 import { AnimEditor } from "./anim/Editor";
-import { Actions2D, PictureForm, SpritesForm, animatable, tools2D } from "./pixel/Panels";
+import { Actions2D, EffectForm, KitForm, PictureForm, SpritesForm, animatable, tools2D } from "./pixel/Panels";
 import { EditorCanvas, EditorPanel, usePixelEditor } from "./pixel/Editor";
 import { PixelView, is2D, isSheet } from "./pixel/View";
 import { DrawForm } from "./pixel/Panels";
@@ -21,8 +21,12 @@ import {
   actsAs,
   CHECKS,
   exportPick,
+  sheetPick,
   EXPORTS,
   EXPORTS_2D,
+  EXPORTS_PANEL,
+  EXPORTS_TILESET,
+  EXPORTS_RIG,
   FIGHT_PROMPTS,
   GATES,
   RECIPE,
@@ -1191,6 +1195,11 @@ function BatchExport(props: { assets: Asset[]; onClose: () => void }) {
   const [profile, setProfile] = useState("godot");
   const [folder, setFolder] = useState("");
   const [busy, run] = useBusy();
+  // research 21's 2D-3: 2D assets only: their sprites into one atlas instead of an export each
+  const all2d = props.assets.length > 1 && props.assets.every((a) => a.kind === "2d");
+  const [atlas, setAtlas] = useState(false);
+  const [atlasName, setAtlasName] = useState("atlas");
+  const atlasOk = /^[A-Za-z0-9_-]{1,64}$/.test(atlasName.trim());
   // which version of each asset the export takes, shown before it runs (UX-10: a starred one picked silently surprised)
   const [plan, setPlan] = useState<{ name: string; ok: boolean; text: string }[] | null>(null);
   useEffect(() => {
@@ -1198,8 +1207,8 @@ function BatchExport(props: { assets: Asset[]; onClose: () => void }) {
     Promise.all(
       props.assets.map(async (a) => {
         try {
-          const pick = exportPick((await api.asset(a.id)).versions);
-          if (!pick) return { name: a.name, ok: false, text: "skipped, nothing prepared to export yet" };
+          const pick = (atlas ? sheetPick : exportPick)((await api.asset(a.id)).versions);
+          if (!pick) return { name: a.name, ok: false, text: atlas ? "skipped, no pixel art or sprites yet" : "skipped, nothing prepared to export yet" };
           if (pick.restricted) return { name: a.name, ok: false, text: `skipped, ${SKIPS.restricted}` };
           return { name: a.name, ok: true, text: `${label(pick)} ${pick.version.slice(0, 3)}${pick.starred ? " (starred)" : ""}` };
         } catch (e) {
@@ -1210,7 +1219,7 @@ function BatchExport(props: { assets: Asset[]; onClose: () => void }) {
     return () => {
       live = false;
     };
-  }, [props.assets.map((a) => a.id).join(" ")]);
+  }, [props.assets.map((a) => a.id).join(" "), atlas]);
   const [now, setNow] = useState("");
   const [out, setOut] = useState<{ ok: boolean; text: string }[] | null>(null);
   const start = () =>
@@ -1224,6 +1233,25 @@ function BatchExport(props: { assets: Asset[]; onClose: () => void }) {
       }
       const items: { asset_id: string; version: string }[] = [];
       const nameOf = (id: string) => props.assets.find((a) => a.id === id)?.name ?? id;
+      if (atlas) {
+        for (const a of props.assets) {
+          const pick = sheetPick((await api.asset(a.id)).versions);
+          if (pick) items.push({ asset_id: a.id, version: pick.version });
+          else lines.push({ ok: false, text: `${a.name}: skipped, no pixel art or sprites yet` });
+        }
+        setNow("Packing the atlas");
+        try {
+          const r = await api.exportAtlas(folder.trim(), atlasName.trim(), items);
+          for (const p of r.packed) lines.push({ ok: true, text: `${nameOf(p.asset_id)}: in the atlas` });
+          for (const k of r.skipped) lines.push({ ok: false, text: `${nameOf(k.asset_id)}: skipped, ${SKIPS[k.reason] ?? k.reason}` });
+          if (r.dir) lines.push({ ok: true, text: `${r.files.length} files in ${r.dir}` });
+        } catch (e) {
+          lines.push({ ok: false, text: `Atlas failed: ${explain(e)}` });
+        }
+        setNow("");
+        setOut(lines);
+        return;
+      }
       for (const [i, a] of props.assets.entries()) {
         setNow(`Exporting ${a.name} (${i + 1} of ${props.assets.length})`);
         try {
@@ -1290,7 +1318,21 @@ function BatchExport(props: { assets: Asset[]; onClose: () => void }) {
         </ul>
       )}
       <p className="muted">Textures and materials export as map sets with metadata and credits. The destination below applies to models.</p>
-      <div className="dests" hidden={props.assets.every((a) => a.kind === "texture")}>
+      {all2d && (
+        <div className="row">
+          <label className="choice">
+            <input type="checkbox" checked={atlas} onChange={(e) => setAtlas(e.target.checked)} />
+            <span>One atlas for all of them: shared pages, a Godot SpriteFrames for each and a json for other engines</span>
+          </label>
+          {atlas && (
+            <label>
+              Atlas name
+              <input type="text" aria-label="Atlas name" value={atlasName} onChange={(e) => setAtlasName(e.target.value)} />
+            </label>
+          )}
+        </div>
+      )}
+      <div className="dests" hidden={atlas || props.assets.every((a) => a.kind === "texture")}>
         {EXPORTS.map((e) => (
           <label key={e.id} className="choice">
             <input type="radio" name="batch-profile" checked={profile === e.id} onChange={() => setProfile(e.id)} />
@@ -1303,8 +1345,8 @@ function BatchExport(props: { assets: Asset[]; onClose: () => void }) {
         <input type="text" aria-label="Folder" placeholder="C:\Games\MyGame\assets" value={folder} onChange={(e) => setFolder(e.target.value)} />
       </label>
       <div className="row">
-        <button className="primary" disabled={busy || !folder.trim()} onClick={start}>
-          Export and copy
+        <button className="primary" disabled={busy || !folder.trim() || (atlas && !atlasOk)} onClick={start}>
+          {atlas ? "Pack and save" : "Export and copy"}
         </button>
         {now && (
           <span className="muted" role="status">
@@ -1349,7 +1391,7 @@ function Category(props: { value: string; onChange: (c: string) => void; name: s
   );
 }
 
-type Mode = "describe" | "image" | "draw"; // a model file: the Import page (M39); draw: a blank sheet (M57)
+type Mode = "describe" | "image" | "draw" | "kit" | "effect"; // a model file: the Import page (M39); draw: a blank sheet (M57); kit: research 21's 2D-7; effect: research 20 SP4
 
 // M17 turnaround sheets: the views left to right ("right" = the character's right side faces you)
 const SHEETS: [string, string[]][] = [
@@ -1458,6 +1500,20 @@ function NewAsset(props: {
         props.onError(e);
       }
     });
+  // research 20 SP4: a win effect, a rig drawn from nothing (no parent version)
+  const effect = (params: Record<string, unknown>) =>
+    run(async () => {
+      try {
+        let id = made.current;
+        if (!id) made.current = id = (await api.createAsset(name || "win effect", "2d")).id;
+        props.onCreated(id);
+        if (!(await props.chain(id, null, [["rig2d", params]]))) return; // the form stays for a retry
+        made.current = null;
+        setName("");
+      } catch (e) {
+        props.onError(e);
+      }
+    });
   const pictures = (kind: string, params: Record<string, unknown>) =>
     run(async () => {
       try {
@@ -1510,7 +1566,7 @@ function NewAsset(props: {
               aria-pressed={dim === d}
               onClick={() => {
                 setDim(d);
-                if (d === "3d" && mode === "draw") setMode("describe");
+                if (d === "3d" && (mode === "draw" || mode === "kit" || mode === "effect")) setMode("describe");
                 clearFile();
                 made.current = null;
               }}
@@ -1524,7 +1580,7 @@ function NewAsset(props: {
             [
               ["describe", "From a description"],
               ["image", "From an image"],
-              ...(dim === "2d" ? [["draw", "Draw it yourself"]] : []),
+              ...(dim === "2d" ? [["draw", "Draw it yourself"], ["kit", "A set drawn alike"], ["effect", "A win effect"]] : []),
             ] as [Mode, string][]
           ).map(([m, title]) => (
             <button
@@ -1540,12 +1596,18 @@ function NewAsset(props: {
             </button>
           ))}
         </div>
-        <label>
-          Name (optional)
-          <input value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
+        {mode !== "kit" && (
+          <label>
+            Name (optional)
+            <input value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
+        )}
         {mode === "draw" ? (
           <DrawForm busy={busy} onRun={blank} />
+        ) : mode === "kit" ? (
+          <KitForm missing={props.missing} onError={props.onError} />
+        ) : mode === "effect" ? (
+          <EffectForm busy={busy} onRun={effect} />
         ) : mode === "describe" ? (
           <>
             <label>
@@ -2883,7 +2945,9 @@ function ToolBody(props: {
       const files = Object.values(v.outputs);
       const credits = (f: string) => /(CREDITS\.txt|LICENSES\.json)$/.test(f);
       const main = files.find((f) => !credits(f) && /\.(glb|fbx|obj|stl|usdz|3mf)$/i.test(f)) ?? files[0];
-      const dest = [...EXPORTS, ...EXPORTS_2D].find((e) => e.id === String(v.metrics?.profile ?? v.params?.profile));
+      const of = versions.find((x) => x.version === v.parent)?.outputs ?? {}; // a panel's or a tileset's godot-2d is not a sheet's
+      const own = of.panel ? EXPORTS_PANEL : of.tileset ? EXPORTS_TILESET : [];
+      const dest = [...own, ...EXPORTS, ...EXPORTS_2D, ...EXPORTS_RIG].find((e) => e.id === String(v.metrics?.profile ?? v.params?.profile));
       // the package is the folder: several files belong together (an FBX and its PNGs, an OBJ and its .mtl), so saving
       // them all is the main action; a lone GLB stays a download (UX-10)
       const many = files.filter((f) => !credits(f)).length > 1;
@@ -3388,6 +3452,11 @@ function ExportPanel(props: {
 function Finish2D(props: { asset: string; version: Meta; versions: Meta[]; chain: Chain; primary?: boolean }) {
   const v = props.version;
   const [busy, run] = useBusy();
+  // research 20 SP1: a skeletal rig has no 2D checklist yet; it exports for Spine or Godot's Skeleton2D
+  if (v.outputs.rig) return <ExportPanel key={`export-${v.version}`} asset={props.asset} mesh={v} chain={props.chain} profiles={EXPORTS_RIG} primary={props.primary !== false} />;
+  // research 21's 2D-5: a terrain tileset checks its own joints when it is made (report.json); it exports as is
+  // research 21's 2D-7: a nine-slice panel's margins are its check (its preview shows them); it exports as is
+  if (v.outputs.tileset || v.outputs.panel) return <ExportPanel key={`export-${v.version}`} asset={props.asset} mesh={v} chain={props.chain} profiles={v.outputs.panel ? EXPORTS_PANEL : EXPORTS_TILESET} primary={props.primary !== false} />;
   const report = props.versions.filter((x) => x.step === "validate" && x.parent === v.version).at(-1);
   const tile = !!v.outputs.tile; // M54
   const layered = !!v.outputs.layers; // M55

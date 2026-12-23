@@ -247,7 +247,11 @@ Fixed output names per step (the next step reads these names; don't invent other
 | `depth` | `depth.npz` `{disparity: float16 0–1, valid: bool}`, `preview.png` (the disparity in grey), `image.png` (the picture, carried) | M55 (`.venv-moge`, GPU, 8.9 GB): MoGe-3 ViT-g on a version's picture (`key`, default `image`); `resolution_level` 0–9 (9); disparity = 1 / depth scaled to 0–1, 0 where MoGe gives none (the sky) |
 | `layers` | `layer_<k>.png` (0 the farthest; RGBA, layer k = its band and everything nearer, drawn in; the farthest opaque), `layers.json` `[{"file", "scroll_scale", "share"}]`, `bands.png`, `preview.png` | M55 (GPU, Z-Image's inpaint): in: a `depth` version; `count` 2–5, `subject` (BiRefNet's subject as the nearest layer), `prompt` (default the brief's `prompt_full`), `seed`, `steps`, `strength` 0.3–1 (0.8: how far Z-Image redraws an OpenCV fill of each layer's own colours); bands by k-means on the disparity, the sky farthest, specks under 0.2 % joined to their surroundings; `scroll_scale` = the band's median disparity over the nearest's, ≥ 0.05 |
 | `validate` (a 2D version) | `checklist.json` | M53: for a version with `sheet.json` / `tile.png` / `layers.json`: uniform cells, binary alpha, palette size, stray islands < 2 px, sheet ≤ 4096 and a power of two (warn), every tag ≥ 1 frame, `seamless` for a tile (its `seam_ratio` ≤ 1.1; a raw tile without a sheet gets only this item), `layers` (≥ 2) and `far_layer_whole` (the farthest layer's see-through share, 0 passes) for layers |
-| `export` (a 2D version) | `godot-2d/`: `sheet.png`, `sheet.json`, `<asset>.tres` (`SpriteFrames`: one animation per tag, its speed the commonest frame's fps, longer frames as relative `duration`, `loop` off for a tag with `repeat` "1"), `<asset>.tscn` (an `AnimatedSprite2D` standing on its origin, Nearest), `README.txt` (the pixel-perfect settings); `unreal-2d/`: `<asset>.png`, `<asset>.paper2dsprites` (TexturePacker json-hash: a sprite per frame named `<animation>_<NN>`, the pivot at the feet), `README.txt`. A tile (M54): `<asset>.png` + `<asset>.tres` (a `TileSet`). Layers (M55): `layer_<k>.png` + `parallax.tscn` (a `Parallax2D` per layer, `scroll_scale` (s, 1), a `Sprite2D` from its top left); `unreal-2d/` the pictures and the speeds in the README. Later: an `aseprite/` profile for Unity (the Apache-2.0 `aseprite` package; not added yet) | M53: profiles for 2D versions; `CREDITS.txt` and `LICENSES.json` as every export |
+| `rig2d` | `rig2d.json` (research 20's model, `steps/_rig2d.py`'s docstring: bones, slots, region and clipping attachments, animations whose keys carry a value and a curve to the next: linear, stepped or a 0-1 cubic Bezier, and `events` [{"time", "name"}] in time order (SP4: sound cues); a region's `sequence` {"frames": [paths named `<name>00`, `<name>01`, ...], "fps", "mode": loop \| once \| pingpong, "start"} plays its frames in every clip (SP4 part 2: Spine's sequence attachment, counted as Spine 4.2's runtime does); y up, pixels), `parts/<slot>.png` (outputs `part_<name>`: `body` (a frame rig's `body_<NN>`), and `shine`, `rays`, `particle`, `sparkle_<NN>` with those clips), `preview.webp` (every clip once, 15 fps), `report.json` | Research 20 SP1 (2026-12-03): in: a version with a picture (`image`, or `key` `image_<k>`), or (SP4 part 2) a sprite sheet of two frames or more (`sheet` + `data`: the body and glow a sequence of `tag`'s frames, default the first tag or all, ≤ 100, at the first frame's speed, pingpong when the tag says so; no stack); params `kind` symbol \| background \| effect (SP3: from a `layers` version: the root at the bottom left, a bone and slot `layer_<i>` per layer far to near, each over-scaled by its largest drift, `meta.scroll_scales`; clips `ambient` only; size and template the picture's own; SP4's effect: no input needed, a root at the middle of a `size` px box, clips `rays` and `burst` only, default both), `parts` whole, `size` 256 (px, the longer side; 0 keeps it; pixel art by whole numbers), `template` single | pivot-bottom | pendulum | stack (SP2: the anchor at its middle, bottom or top; a stack's pieces, split at fully clear columns, each on a bone `piece_<i>` at its bottom middle with slots `body_<i>`, `glow_<i>`, every clip played on each in turn, `_clips2d.STAGGER` 0.08 s apart; no `shine`, `rays`, `burst`, `sparkle`: `bad_params`), `clips` (`idle`, `float`, `anticipation`, `land`, `win`, `big_win`, `dim`, `transform`, `shine`, `pulse`, `pop`, `rays`, `burst`, `sparkle`, or `{"name", "intensity", "duration", "loop"}`; default the first, `land`, `win`), `intensity` 0.5, `seed` 0 (the burst's flights; kept in `meta.seed`), `particle` coin \| star (the burst's picture, `meta.particle`); `report.json` names the `kind`, the `template`, every clip's `events` and the `budget` ({"counts", "limits", "over"}: bones, slots, pictures, clipping corners, atlas pages against `rig2d.BUDGET` per kind; over is a warning, the rig is made). A symbol: the root bone at its anchor, slot `body`, an additive `glow` slot clear in the setup pose; `shine` (SP2) adds a clipping slot `clip` (the picture's outline, ≤ 64 corners, OpenCV) ending at an additive slot `shine` on a bone `shine` (a leaning band, clear in the setup pose); `rays` (SP4) a bone and additive slot `rays` first in the draw order, `burst` bones and slots `particle_<i>` (`_clips2d.PARTICLES`) last, `sparkle` (SP4 part 2) bones and additive slots `sparkle_<i>` (`_clips2d.SPARKLES`) last at seeded places on the body, each a sequence of one twinkle's 8 frames from its own frame, all clear in the setup pose. Events: `land` (land), `ding` (win, big_win), `whoosh` (transform, pop), `coin` (burst). LIGHT (CPU) |
+| `clips2d` | as `rig2d` (`rig2d.json`, `parts/` copied, `preview.webp`, `report.json`) | Research 20 SP2 (2026-12-03): in: a version with a `rig`; params `clips` (as `rig2d`), `intensity`, `replace` (false: added, one of the same name made again; true: only these). The template and size stay the rig's. LIGHT (CPU) |
+| `tileset` | `tileset.png` (4 x 4 tiles), `tileset.json` (`{"size", "names", "empty", "mode": "match_corners", "tiles": [{"x", "y", "corners": [tl, tr, bl, br]}]}`), `preview.png`, `report.json` (`joint_ratio`, `pass` ≤ 1.1) | Research 21's 2D-5 (2026-12-03): in: a version with a `tile`; params `other` (a version of this asset with a tile: the second terrain; null: none, an edge), `names` (two, ≤ 32 characters), `edge` 0.15 (0-0.3), `feather` 0.06 (0-0.2; pixel art hard), `seed`. Tile i's corners are its bits 1, 2, 4, 8, its place i % 4, i // 4. LIGHT (CPU) |
+| `nineslice` | `panel.png` (the picture trimmed to what is opaque), `nineslice.json` (`{"size": [w, h], "margins": {"left", "top", "right", "bottom"} (px), "stretch": stretch \| tile \| tile_fit, "pixel_art"}`), `preview.png` (the panel with its margins in magenta, then 2.5 times as wide, then twice as large), `report.json` (the json's keys, `found`: alike \| middle \| given, `least_size`) | Research 21's 2D-7 (2026-12-03): in: a version with a picture (`image`, or `key` one of its `image_<k>`); params `margins` (null: found; or the four sides in px, which must leave a middle), `stretch` auto \| stretch \| tile \| tile_fit, `tolerance` 8 (grey levels), `size` 256 (the longer side a smooth picture is scaled down to; 0 keeps it; pixel art keeps its pixels). Found: the widest band of alike columns and of rows, nearest the middle (`stretch`); with none, where the flat middle ends along the centre lines (`tile_fit`). LIGHT (CPU) |
+| `export` (a 2D version) | `godot-2d/`: `sheet.png`, `sheet.json`, `<asset>.tres` (`SpriteFrames`: one animation per tag, its speed the commonest frame's fps, longer frames as relative `duration`, `loop` off for a tag with `repeat` "1"), `<asset>.tscn` (an `AnimatedSprite2D` standing on its origin, Nearest; with `collision`, research 21's 2D-2, on by default for one frame and off for an animation: a `StaticBody2D` root holding that sprite and a `CollisionPolygon2D` of the frames' outline), `README.txt` (the pixel-perfect settings); `unreal-2d/`: `<asset>.png`, `<asset>.paper2dsprites` (TexturePacker json-hash: a sprite per frame named `<animation>_<NN>`, the pivot at the feet), with `collision` `<asset>.collision.json` (`{"polygon": [[x, y], …]}`, pixels from the pivot, y down), `README.txt`. A rig (`rig2d`, research 20 SP1) takes only `spine/` (`<asset>.json` Spine 4.2 skeleton, `<asset>.atlas`, `<asset>.png` page(s), `images/<region>.png`, `README.txt`; straight alpha; SP4's events as Spine events and event timelines; a sequence as a region with `path` and `sequence` {count, start 0, digits 2} and in every animation one `attachments` → default → slot → attachment → `sequence` key {mode, index, delay}) and `godot-skeleton2d/` (`<asset>.tscn`: a `Skeleton2D` of `Bone2D`s with a `Sprite2D` per slot, an `AnimationPlayer` with every clip baked at 30 fps, with events a method track per clip calling the root's `emit_signal("rig_event", name)`, the root a built-in script declaring `signal rig_event(name: StringName)`; a sequence a discrete `texture` track keyed at each frame change; every clip keys every property any clip animates (one setup key where it does not move it), so a clip never inherits the last one's pose; `<asset>.png`, `README.txt`); the other 2D profiles refuse a rig and these two everything else (`missing_input`). A terrain tileset (`tileset`, research 21's 2D-5): `godot-2d/` `<asset>.png`, `<asset>.tres` (a `TileSet`: terrain set 0 in Match Corners mode, two terrains, every tile's corner peering bits; an edge against nothing leaves the second terrain's corners unset, -1), `tileset.json`, `README.txt`; `unreal-2d/` the png, the json and the tile README. A tile (M54): `<asset>.png` + `<asset>.tres` (a `TileSet`). Layers (M55): `layer_<k>.png` + `parallax.tscn` (a `Parallax2D` per layer, `scroll_scale` (s, 1), a `Sprite2D` from its top left); `unreal-2d/` the pictures and the speeds in the README. Later: an `aseprite/` profile for Unity (the Apache-2.0 `aseprite` package; not added yet) | M53: profiles for 2D versions; `CREDITS.txt` and `LICENSES.json` as every export. A nine-slice panel (`nineslice`, research 21's 2D-7): `godot-2d/` `<asset>.png`, `<asset>.tscn` (a `NinePatchRect` at the panel's size, `patch_margin_*`, `axis_stretch_*` 0 stretch \| 1 tile \| 2 tile_fit, Nearest for pixel art), `<asset>_style.tres` (a `StyleBoxTexture`, `texture_margin_*`), `README.txt`; `unreal-2d/` `<asset>.png`, `<asset>.nineslice.json` (`{"size", "margins_px", "margins_uv"}`: UMG's Box brush takes fractions), `README.txt` |
 | `hunyuan` (EXPERIMENTAL) | `hi.glb`, `preview.png`, optional `textured.glb` (Paint) | **no `ovoxel.npz`**; `meta.restricted = true` |
 | Blender pull | `scene.blend`, `edited.glb` | `provenance: blender_pull` |
 | Claude run | `scene.blend`, `edited.glb`, `transcript.jsonl` | `provenance: claude_run` |
@@ -313,6 +317,10 @@ All under `http://127.0.0.1:8000` (the port: Setup, App address, or EFFIGY_PORT;
 | GET | `/api/assets/{id}/versions/{v}/turntable` | → animated WebP (M42): the model turning once, 24 frames of 256², 67 ms each, looping; cached as `_turn.webp` in the version folder; a `validate` or `export` version shows the version it was made from; 400 `nothing_to_show` (no model) |
 | GET | `/api/assets/{id}/turntable` | → the same for the version the asset's thumbnail shows when that is a model (M42), `Cache-Control: no-cache`; 404 `not_found` (no model) |
 | POST | `/api/export/copy` | `{"folder", "items": [{"asset_id", "version"}]}` (each an `export` version) → `{"copied": [{"asset_id", "version", "dir", "files"}], "skipped": [{"asset_id", "version", "reason"}]}` (M42): each export's files into a new `<folder>/<asset_id>_<profile>/`; an existing one is skipped (`exists`), never overwritten; a failed copy leaves no folder (`failed: …`); 400 `bad_path` (not an existing absolute folder), 400 `bad_params` (no items, or not an export version), 404 unknown asset or version |
+| POST | `/api/export/atlas` | `{"folder", "name", "items": [{"asset_id", "version"}], "page"?: 2048}` (each a 2D sheet version: `sheet` and `data` outputs; one an asset) → `{"dir", "files", "packed": [{"asset_id", "version"}], "skipped": [{"asset_id", "version", "reason"}]}` (research 21's 2D-3): the frames trimmed and packed into one atlas in a new `<folder>/<name>_atlas/` (`steps/_atlas.write_set`: `<name>_<k>.png` pages, `<asset_id>.tres` Godot `SpriteFrames` per asset, `<name>.json`, `README.txt`) with `CREDITS.txt` and `LICENSES.json` over every packed version's chain; restricted versions left out (`restricted`), all of them: `{"dir": null, …}`; a failed write leaves no folder; 400 `bad_path` (as `/api/export/copy`), 400 `exists` (the folder is there), 400 `bad_params` (a name not 1-64 of `A-Za-z0-9_-`, `page` not 256-4096 by powers of two, an asset twice, a version without a sheet, a frame larger than a page), 400 `failed` (a component without a `licenses.yaml` row), 404 unknown asset or version |
+| POST | `/api/kits` | `{"subjects": [1-32, each 1-200 characters], "folder", "category"?: icon (icon \| item \| ui \| portrait \| picture), "width"?, "height"?: 1024 (multiples of 64, 256-2048), "style"?: null (a `concepts` lora), "seed"?: random, "cutout"?: true, "pixel"?: null (pixelize's params)}` → 202 `{"kit_id", "items", "folder", "seed"}` (research 21's 2D-7): per subject, one after another, a 2D asset filed in `folder` and tagged `kit`, its `brief` (the category), one `concepts` op image (the kit's size, style, seed and cut-out) and with `pixel` a `pixelize` of it; a failed subject never stops the rest, a `bad_params` failure stops the kit (the rest would fail alike); one kit at a time. 400 `bad_params` (checked before anything is made: the subjects, category, size, `pixel` not an object, a folder not up to 8 names of 1-64 printable characters or blank) |
+| GET | `/api/kits/{kit_id}` | `{"kit_id", "folder", "status": running \| done \| cancelled, "items": [{"subject", "status": queued \| running \| done \| failed \| cancelled, "asset_id"?, "version"? (the last made), "error"?}], "counts"}`; 404 unknown |
+| POST | `/api/kits/{kit_id}/cancel` | `{"ok": true}`: the running subject's job cancelled, the rest not started; 404 unknown |
 | POST | `/api/import/batch` | `{"source", "only"?, "limit"?, "license"?, "dry_run"?}` → `{"batch_id", "items": n}`, or with `dry_run` `{"items": [{"file", "name", "tags", "library", "source_key", "license", "restricted", "action": "new"\|"update"\|"skip", "reason"?, "asset_id"?}]}` (research 18): `source` the absolute path of a folder (every model file under it but a `.gltf` and anything hidden: name = the file's stem, tags = its subfolders, `library` = the folder's name, `source_key` = its relative path) or of an `effigy-import/1` (`{"schema", "defaults"?, "items": [{"file" (relative to it), "name"?, "tags"?, "category"?, "source"?, "license"?, "restricted"?, "library"?, "rig"? (2026-11-12: true keeps a known skeleton)}]}`) or `parkour-asset-library/1` file; `license` the licence of items that name none (a folder's: all); `only` keeps items whose name or source key contains one of the words, `limit` the first n; each item: an asset (new, or for `update` the one its `origin` names), the file copied in as an `upload` (restricted unless its licence is `CC0-1.0`, `MIT`, `Apache-2.0` or `own` (the user's own work), or `restricted: false`), tags (category + tags fitted to M42's rule), then `import_model` `{"rig": false}` (`true` for an item with `"rig": true`), one item at a time and one batch at a time; `skip` `reason`: `exists` (same library, source key and SHA-256) or `missing`; 400 `bad_path`, `bad_manifest`; 409 `missing_env` (not for `dry_run`) when `.venv-ml` or Blender is missing, before anything is created |
 | GET | `/api/import/batch/{id}` | → `{"batch_id", "source", "status": "running"\|"done"\|"cancelled", "counts": {status: n}, "items": [… "status": "queued"\|"running"\|"done"\|"skipped"\|"failed"\|"cancelled", "job_id"?, "version"?, "error"?]}`; in memory: gone after a restart; SSE `batch` carries the same on each item's start and at the end |
 | POST | `/api/import/batch/{id}/cancel` | → `{"ok": true}`: the running item's job cancelled, the rest not started |
@@ -408,7 +416,9 @@ Every request must name `127.0.0.1`, `localhost` or `[::1]` as its Host (else 40
   extended): `list_assets`, `get_asset`, `get_version`, `describe_steps`, `look`, `read_file`, `job_status`,
   `fit_check` (read-only); `create_asset`, `import_file`, `run_step`, `cancel_job`, `validate`, `export`,
   `open_in_blender`, `pull_from_blender`. Library organising (2026-11-12): `update_asset(asset_id, name?, folder?, tags?, archived?)` (PATCH, only what is given) and `move_folder(folder, to="")` (everything under `folder` to `to`, the structure below kept; `to=""` removes the folder, nothing is deleted); `list_assets(folder=)` lists a folder and those inside it and returns `folders`. Batch import (research 18): `import_batch(source, only, limit, license, dry_run)`
-  and `batch_status(batch_id, wait_s)` (read-only), over `/api/import/batch`. Every tool carries correct `readOnlyHint`/`destructiveHint`/
+  and `batch_status(batch_id, wait_s)` (read-only), over `/api/import/batch`. Research 21's 2D-3 (2026-12-03): `export_atlas(items, to_folder, name,
+  page=2048)` over `/api/export/atlas`; 2D-7: `make_kit(subjects, folder, category, width, height, style, seed, cutout,
+  pixel)` and `kit_status(kit_id, wait_s)` (read-only) over `/api/kits`. Every tool carries correct `readOnlyHint`/`destructiveHint`/
   `idempotentHint` annotations and a description that starts with when to use it. Mistakes the agent can fix
   come back as tool errors (`ToolError`, "code: message, how to fix"), never as protocol errors.
 - Long jobs: a tool that starts a job waits at most `wait_s` (default 40, at most 45: Codex's 60 s tool timeout),
@@ -3167,6 +3177,157 @@ As built (`bollard-fixes`), from the owner's MCP agent's BY04 street bollard:
 ---
 
 ### The 2D track (M50–M58; research 15 §8)
+
+Research 21 (2026-12-03) plans the 2D side as a workflow of its own (2D-1 … 2D-8, with research 20's SP0–SP5).
+
+- **2D-2 Collision** (2026-12-03, `2d-collision`, a contract change with its code): `_engine2d.collision_polygon`
+  traces the outline of every frame's opaque pixels (alpha over half; OpenCV contours through the boundary
+  pixels' middles, Douglas-Peucker to 1 px, the largest island); `export` param `collision` (the 3D one) decides,
+  by default on for one frame (a prop) and off for an animation, as a rigged model ships no hull. `godot-2d`:
+  `godot_scene` with a polygon makes the root a `StaticBody2D` holding the sprite (`Sprite`) and a
+  `CollisionPolygon2D` (`Collision`) in the sprite's own frame; `unreal-2d`: `<asset>.collision.json`. The pivot
+  was there already (the feet on the origin; Paper2D's bottom centre). Skipped (ponytail): per-frame hitboxes →
+  when a game needs them; trim → with 2D-3's atlas, where it saves space; holes and several islands → one outline
+  until a sprite needs more. Tests `tests/test_export_2d.py` (a disc's outline within a pixel of its radius, an L
+  keeps its notch, nothing traced from an empty frame, the export's defaults both ways) — not run: written on a
+  machine without uv (the owner's word, 2026-12-03). Godot's import of the scene: `docs/bench/engine-import.md`'s
+  recipe, needs Godot, not run.
+- **2D-1 The stages** (2026-12-03, `2d-journey`): the 2D task row is Picture, Clean, Parts, Animate, Finish
+  (`ui/src/workflow.ts` `TASKS_2D`; Material joins with 2D-4); the 2D tools and `taskOf` follow (research 21
+  §5). The smoke tests' stage names updated; not run (no npm or Playwright on that machine).
+- **2D-3 The atlas, part 1** (2026-12-03, `2d-atlas`): `steps/_atlas.pack` (MaxRects, best short side fit, no
+  rotation, an edge bleed and a gap per picture, pages of up to 2048 px cropped to powers of two, deterministic);
+  `tests/test_atlas.py`, not run.
+- **2D-3 The atlas, part 2** (2026-12-03, `2d-atlas`; a contract change: §3.5 `POST /api/export/atlas`, §3.7
+  `export_atlas`): `library.export_atlas` (the destination checks shared with `export_copy` as `_outside`) and
+  `_atlas.write_set`: each frame trimmed to what is opaque in it, packed, a Godot `SpriteFrames` per asset whose
+  AtlasTextures put each trimmed frame back by its `margin` (`_engine2d.godot_sprite_frames` takes pages and
+  margins; one sheet without margins writes what it did), a plain json, the credits of every chain. Agents:
+  `export_atlas`, and the `export` tool's description now names the 2D collision. UI: the Library's batch export
+  of 2D assets only offers "One atlas for all of them" with its name (`BatchExport`; each asset's newest starred
+  sheet, else its newest: `workflow.sheetPick`), one `/api/export/atlas` call, the same result list; smoke test
+  "Library: 2D assets packed into one atlas", not run. Skipped (ponytail): Paper2D's per-page
+  `.paper2dsprites` → when an Unreal project needs the set atlas (the json has it all); equal frames packed twice →
+  dedupe when an atlas runs to more pages. Tests `tests/test_atlas.py` (trim, margins, pages, json, an empty frame;
+  the endpoint's packing, restricted, exists, bad name, bad page, an asset twice, a version without a sheet, all
+  restricted), not run here.
+- **Research 20 SP1** (2026-12-03, `sp1-rig2d`; research 21's Animate stage): `steps/_rig2d.py` (the model's
+  `validate`, the reference sampler `value_at`/`local_pose`, the world transforms, `render` for the preview),
+  `steps/_clips2d.py` (`idle`, `land`, `win` by research 20 §10's decided names and lengths), `steps/_spine.py`
+  (Spine 4.2 JSON and atlas text, our own writer of the documented format), `steps/_godot2d.py` (the Skeleton2D
+  scene, every clip baked at 30 fps from the sampler), `steps/rig2d.py` (LIGHT), `export` profiles `spine` and
+  `godot-skeleton2d` (the parts packed by `_atlas.pack`). UI: the Animate stage's "Skeletal clips" (`SkeletalForm`:
+  clips, strength, size), the rig's Finish with the two profiles (`EXPORTS_RIG`). Agents: `run_step(asset,
+  version, "rig2d", {...})` and `export(..., "spine" | "godot-skeleton2d")`. Skipped (ponytail): the UI's own rig
+  player (research 20 §6.4's `rig2d.ts`; the preview webp plays for now), the headless Godot harness (Godot's
+  import is checked by hand: `docs/bench/engine-import.md`), the JSON Schema file (`validate` is the schema), a 2D
+  checklist for rigs, Spine's trimmed regions (`offsets`), `screen` drawn additive in Godot. Tests
+  `tests/test_rig2d.py`, not run; Spine's editor and a runtime: the owner's check (research 20 SP1).
+- **Research 20 SP2, part 1** (2026-12-03, `sp2-clips`): the clip library (`float`, `anticipation`, `big_win`,
+  `dim`, `transform` beside SP1's three; research 20 §10's names and lengths), the templates (`pivot-bottom`,
+  `pendulum`: the anchor moves, a pendulum's idle sways), `steps/clips2d.py` (a rig's clips added, replaced or
+  re-timed on the same art). UI: the skeletal form lists every clip and the template; on a rig it changes the
+  clips. Skipped for now (SP2's rest): the parts (`split`, painted `masks`), the shine sweep (clipping attachments
+  in both exports), the `stack` template. Tests in `tests/test_rig2d.py`, not run.
+- **Research 20 SP2, part 2: the shine sweep** (2026-12-03, `sp2-shine`): `rig2d.json`'s clipping attachment
+  (a polygon in its bone's frame and the slot it ends at; `_rig2d.render` masks the slots through the end), the
+  `shine` clip (`_clips2d.shine_band`: a band reaching across the diagonal, leaning 20 degrees, sweeping from
+  wholly left to wholly right in 80 % of 1 s), `rig2d.add_shine` (the outline by `_engine2d.collision_polygon`,
+  the band's picture, its bone and slots; `clips2d` adds it to a made rig). Spine: its clipping attachment. Godot:
+  a `Polygon2D` with `clip_children` 1 masking the band's `Sprite2D`, which a `RemoteTransform2D` on the band's
+  bone places (Godot clips by the tree). Every clip builder takes the width now. Spine's skeleton box counts only
+  what the setup pose shows. Tests in `tests/test_rig2d.py` ran here (the outline stubbed) but the one with
+  OpenCV's tracer; Godot's and Spine's clipping on screen: the owner's check.
+- **2D-7 kits, part 2** (2026-12-03, `2d-kits`; a contract change: §3.5 `/api/kits`, §3.7 `make_kit`,
+  `kit_status`): `server/kits.py` (as research 18's batch: a thread, one kit at a time, a status to follow): N
+  subjects drawn alike into one library folder, each a 2D asset with its brief, one picture (one seed, size, style,
+  cut out) and optionally its pixel art on one palette; `library.folder_path` (the folder check, shared with
+  `update_asset`). UI: the New asset page's 2D "A set drawn alike" (`KitForm`: subjects one a line, kind, folder,
+  size, style, pixel art on PICO-8; progress, failures, stop). Agents: `make_kit`, `kit_status`, then
+  `export_atlas` or `nineslice`. Skipped (ponytail): one picture per subject (no candidates to pick from; draw
+  another in the asset), the palette fixed to PICO-8 in the UI (any bundled one over the API). Tests
+  `tests/test_kits.py` (FastAPI: the GPU laptop) and a smoke test, not run.
+- **Research 20 SP3, part 1: backgrounds** (2026-12-03, `sp3-backgrounds`): `rig2d` kind `background` on a
+  `layers` version (a bone and slot per layer far to near, each over-scaled by `_clips2d.drift` at full strength,
+  so the sway never shows an edge; `meta.scroll_scales`), the `ambient` clip (8 s looping: every layer from left to
+  right and back by up to 2 % of the width times its scroll scale, eased: a camera sway in parallax), `clips2d` on a
+  background takes its clips, `_rig2d.render`'s `zoom` (a background's preview at most 640 px wide). The rig
+  export packs 4096 px pages when a part does not fit 2048 (a 2048 px layer), and Godot's scene takes several
+  pages (an `ext_resource` each). UI: a layers version's "Animated background" (the skeletal form). Skipped for
+  SP3's part 2: meshes, weights and `sway` (the triangulation chosen by measurement), `flicker`/`pulse` (a light
+  layer), trimming the layers in the atlas. Tests ran here.
+- **Research 20 SP4, part 1: win effects** (2026-12-03, `sp4-effects`): events in the model (`animations.<clip>.
+  events`, validated in time order; Spine's events and event timelines; Godot's method track and `rig_event`
+  signal), sound cues on `land`, `win`, `big_win`, `transform`; four clips: `pulse` (the glow breathing, 1 s
+  looping), `pop` (a text pop: in from small, squash, flash, 0.6 s), `rays` (a procedural picture of 12 soft rays,
+  additive, behind the symbol, turning one ray's step in 2 s so the loop is seamless), `burst` (10 coins or stars,
+  drawn here, bursting out every way on seeded arcs and falling, turning, fading, 1.2 s); `rig2d` kind `effect` (no picture: rays and a
+  burst round a `size` px box, to play behind and over any symbol). The export READMEs name the cues and how to
+  play `rays` or `pulse` beside another clip (Spine: a second track; Godot: one clip per AnimationPlayer, so the
+  effect on its own; since part 2 every Godot clip sets all the clips' properties, so a second player would fight
+  the first). UI: the clips in the skeletal form (the stack template switches off
+  the clips with parts of their own), "What flies out" for a burst, New asset → 2D → "A win effect"
+  (`EffectForm`). Agents: `run_step(asset, null, "rig2d", {"kind": "effect", "particle": "star"})`. Skipped for
+  part 2: sequence attachments (sparkles, flames as frame loops from `concepts`), the per-effect budget check,
+  the Godot harness firing the events. Tests ran here (the Godot and Spine runtimes: the GPU laptop's list).
+- **Research 20 SP4, part 2: sequences, the budget, the Godot harness** (2026-12-03, `sp4-sequences`): the model's
+  sequence (a region's frames, fps, mode, start; `_rig2d.frame` counts as Spine 4.2's SequenceTimeline, its format
+  taken from the 4.2 runtime's SkeletonJson since the public JSON page is 3.8's); the `sparkle` clip (5 twinkles,
+  each 8 procedural frames at 12 fps from its own frame, seeded places on the body; on an effect too); a sprite
+  sheet's tag as the body's sequence (a flame or coin drawn as frames, the clips moving it); `rig2d.budget` in the
+  reports. The headless Godot harness (research 20 SP1's plan): `tools/godot_check.py` runs
+  `tests/godot/check_rig.gd` on an export in a scratch project; `tests/test_godot_rig.py` (skipped without
+  `EFFIGY_GODOT`) holds Godot to the sampler for every clip: bones within 0.01 px / 0.01 degrees, colours, sequence
+  frames, events in order at their times. It ran here (Godot 4.8 beta 3, headless: no window, no GPU) and found
+  three bugs, fixed: every Godot rotation track since SP1 snapped to whole radians (the first key written `0` typed
+  the track int: the pendulum's sway, rays, burst); a Godot clip kept what the clip before it moved (sparkles lit in
+  `win` after `sparkle`); the preview crashed on `pop`'s zero scale. A harness note: method tracks call only once
+  the scene is in the tree (after the first frame). UI: `sparkle`, a sheet version's skeletal form (no stack), the
+  budget warning on a rig. Skipped (ponytail): a tag picker (the first tag; agents pass `tag`), per-frame
+  durations (the first frame's speed), pinning Godot (research 20's `godot_install`; `EFFIGY_GODOT` for now),
+  sequences in the browser's own rig player (the preview webp plays them).
+- **Research 20 SP2, part 3: the `stack` template** (2026-12-03, `sp2-stack`): `rig2d.pieces` (the runs of
+  columns between fully clear ones, a speck joined to the piece before), each piece its own bone, part and glow;
+  `_clips2d.staggered` plays a clip on every piece in turn (keys shifted, the clip as much longer; a looping one
+  still closes). The shine is refused on a stack (one outline, pieces that move apart). UI: the template "Letters
+  or cards". Skipped (ponytail): overlapping pieces (they need `masks`), a wave that wraps round a loop instead of
+  lengthening it. Tests ran here.
+- **2D-5 Tilesets with transitions** (2026-12-03, `2d-tileset`): `steps/tileset.py` (LIGHT): two seamless tiles
+  (one version and a sibling named in `other`, or none: an edge) into Godot's Match Corners set of 16; each tile
+  the first terrain under a half and the second over it of a field blending its corner bits, plus noise that
+  repeats every tile, so tiles that share a corner meet in one border; `report.json` checks every pair that may
+  meet (`joint_ratio`, as M54's `seam_ratio`). `export` `godot-2d` writes the TileSet with terrains
+  (`_engine2d.godot_terrain_tileset`). UI: the Parts stage's "Tile transitions" (`TransitionsForm`), the set's
+  Finish. Agents: `run_step(asset, <tile version>, "tileset", {"other": "<NNN_name>", "names": [..]})`, then
+  `export` godot-2d. Skipped (ponytail): the border drawn again by Z-Image's inpaint (M54's mend; needs the GPU to
+  judge), the 47-tile blob and Match Sides (decided: corners first). Tests `tests/test_tileset.py`, not run;
+  Godot's painter with the set: the owner's check.
+  - **The laptop's check, 2026-12-06 (LAPTOP.md part 10 item 2): the painter doesn't give the right tile at every
+    corner.**
+    - **The step and the TileSet pass:** grass and dirt, `joint_ratio` 0.925. In Godot 4.7.1 the TileSet loads as
+      Match Corners with two terrains, and its 16 corner patterns match `tileset.json`.
+    - **But the painter misplaces tiles:** painting dirt into grass with `set_cells_terrain_connect`, the same
+      painter the editor uses, gives a wavy edge on a 6 × 4 rectangle. Its edge cells alternate three-corner
+      tiles. An irregular patch also got 4 joins where neighbouring corners disagree, which show as hard square
+      cuts.
+    - **The cause:** Godot's painter also matches each painted cell's own `terrain`, and a tile's own terrain is
+      the majority of its corners (a 2-2 tie goes to the first terrain). Counting ties as the second terrain
+      changes the shape but isn't clean either: notches, and 1 mismatch.
+    - **Open, a decision:** another rule for a tile's own terrain, or a different way to paint (corner by corner,
+      as the preview does). Not fixed on `sp4-sequences`.
+- **2D-7 UI panels, part 1** (2026-12-03, `2d-nineslice`): `brief` category `ui` (a frame with a filled
+  middle: the cut-out keeps it), `steps/nineslice.py` (LIGHT): the margins from the widest alike band of columns
+  and rows (exact on a drawn frame), or for a painted border with grain where the flat middle ends, its edges
+  repeated (`tile_fit`); the user's margins on a second run. `export` `godot-2d` writes a `NinePatchRect` scene and
+  a `StyleBoxTexture` (`_engine2d.godot_nine_patch`, `godot_style_box`), `unreal-2d` the margins for a Box brush.
+  UI: the picture kind "UI panel" (cut out), the Parts stage's "Nine-slice panel" (`NineSliceForm`: find the
+  margins; on a panel, move them as numbers and slice again), the panel's Finish; the 2D view shows a rig's,
+  a tileset's and a panel's preview. Agents: `run_step(asset, <picture>, "nineslice", {})`, then `export`.
+  Skipped (ponytail): dragging the margins on the picture (numbers for now), two stretch bands per axis (Godot
+  draws a 3 x 3 grid only), 2D-7's set run (part 2, `2d-kits`). `tests/test_nineslice.py` ran
+  here with the system Python (numpy, Pillow, pytest; no Rust tools), as did `test_tileset`, `test_rig2d`,
+  `test_atlas` and `test_export_2d` but the OpenCV and FastAPI ones (trimesh and scipy stubbed): the run found
+  the `dim` clip crashing the sampler (fixed on `sp2-clips`). The UI build and Playwright: the GPU laptop.
 
 Pictures, pixel art, sprite sheets from the 3D characters, parallax layers, tiles, an in-app pixel editor and
 2D exports for Godot; everything local, no video models, no external editor (owner, 2026-10-12). The §3.2 rows

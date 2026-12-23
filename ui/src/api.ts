@@ -32,6 +32,31 @@ export type Asset = {
   folder?: string; // the library folder it is filed in (one at most)
   kind?: string; // "2d" for a 2D asset (research 15, the 2D contract); absent = a 3D asset
 };
+// research 21's 2D-3: several 2D assets' sprites in one atlas (POST /api/export/atlas)
+export type AtlasResult = {
+  dir: string | null;
+  files: string[];
+  packed: { asset_id: string; version: string }[];
+  skipped: { asset_id: string; version: string; reason: string }[];
+};
+// research 21's 2D-7: several subjects drawn alike into one library folder (POST /api/kits)
+export type KitSettings = {
+  subjects: string[];
+  folder: string;
+  category: string;
+  width: number;
+  height: number;
+  style: string | null;
+  cutout: boolean;
+  pixel: Record<string, unknown> | null;
+};
+export type KitStatus = {
+  kit_id: string;
+  folder: string;
+  status: "running" | "done" | "cancelled";
+  items: { subject: string; status: string; asset_id?: string; version?: string; error?: string }[];
+  counts: Record<string, number>;
+};
 export type CopyResult = {
   copied: { asset_id: string; version: string; dir: string; files: string[] }[];
   skipped: { asset_id: string; version: string; reason: string }[];
@@ -149,6 +174,11 @@ export const api = {
   batch: (id: string) => call<Batch>("GET", `/api/import/batch/${id}`),
   batchCancel: (id: string) => call<{ ok: boolean }>("POST", `/api/import/batch/${id}/cancel`, {}),
   exportCopy: (folder: string, items: { asset_id: string; version: string }[]) => call<CopyResult>("POST", "/api/export/copy", { folder, items }),
+  exportAtlas: (folder: string, name: string, items: { asset_id: string; version: string }[]) =>
+    call<AtlasResult>("POST", "/api/export/atlas", { folder, name, items }),
+  startKit: (kit: KitSettings) => call<{ kit_id: string; items: number; folder: string; seed: number }>("POST", "/api/kits", kit),
+  kit: (id: string) => call<KitStatus>("GET", `/api/kits/${id}`),
+  kitCancel: (id: string) => call<{ ok: boolean }>("POST", `/api/kits/${id}/cancel`, {}),
   patchVersion: (id: string, version: string, body: { starred?: boolean; label?: string }) =>
     call<Meta>("PATCH", `/api/assets/${id}/versions/${version}`, body),
   deleteAsset: (id: string) => call<{ ok: boolean }>("DELETE", `/api/assets/${id}`),

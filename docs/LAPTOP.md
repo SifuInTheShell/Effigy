@@ -174,3 +174,119 @@ Needs the Setup card **Texture detail** (Z-Image comes with it). No new download
   larger: describe it (the job list at the bottom of the app shows the error, the `run.bat` window has more) and stop.
 - After all five pass: tick the acceptance in IMPLEMENTATION M64 to M68, update HANDOVER §1 and §2, and move
   this file to `docs/archive/`.
+
+## 10. The 2D workflow (research 20 and 21), branch `sp4-sequences`
+
+Written on 2026-12-03 on a machine without an NVIDIA GPU and without uv, ruff or npm: the CPU tests of the 2D steps
+ran there with the system Python (numpy, Pillow, pytest; trimesh and scipy stubbed), nothing else did.
+`sp4-sequences` holds every 2D branch below it, one stack from `plan-2d`: `2d-journey`, `2d-collision`, `2d-atlas`,
+`sp1-rig2d`, `2d-tileset`, `sp2-clips`, `2d-nineslice`, `sp2-shine`, `sp2-stack`, `2d-kits`, `sp3-backgrounds`,
+`sp4-effects`. What each one built:
+IMPLEMENTATION "The 2D track".
+
+- [x] `git switch sp4-sequences`, `uv run ruff format .` (much of it was written without the formatter),
+  `uv run ruff check .`; commit the formatting.
+- [x] `uv run pytest tests/test_atlas.py tests/test_export_2d.py tests/test_tileset.py tests/test_rig2d.py
+  tests/test_nineslice.py tests/test_kits.py tests/test_brief.py tests/test_mcp_server.py`, then the whole suite.
+- [x] The Godot harness with the shine too (OpenCV is there): `EFFIGY_GODOT=<your Godot 4 binary> uv run pytest
+  tests/test_godot_rig.py` (it ran on the WSL laptop without the shine: Godot 4.8 beta 3, headless).
+- [x] `ui/`: the build and the Playwright smoke tests (the 2D stages, the atlas, the nine-slice panel, the kit, the
+  win effect).
+- [ ] A kit: New asset → A 2D picture or sprite → A set drawn alike, three icons with pixel art on: three assets in
+  the folder, drawn alike; select them in the Library and pack one atlas.
+- [x] A UI panel: a picture of kind UI panel, then Parts → Nine-slice panel: the magenta lines on the border's inner
+  edge; export godot-2d: in Godot the NinePatchRect keeps its corners when resized; the StyleBoxTexture on a Button.
+- [ ] Two seamless tiles → Tile transitions → export godot-2d: paint in terrain mode.
+- [ ] Godot 4 (godot-skeleton2d): a symbol playing win and shine (the band only inside the outline: a Polygon2D with
+  clip_children and a RemoteTransform2D), a stack of letters, a background from layers (ambient: no edge shows).
+  Spine 4.2: Import Data of the spine export, the shine's clipping.
+- [ ] Win effects: New asset → 2D → A win effect (rays and a star burst), and a symbol with win, pop, rays and burst.
+  Godot: rays turn without a jump at the loop, the burst's stars fly and fade; connect the root's `rig_event` signal
+  to a `print` and play win: `ding` at 0.25 s. Spine: the events under Events, on the clips' timelines; rays on
+  track 1 under win on track 0.
+- [ ] Sequences: a symbol with sparkle (the twinkles out of step), and a pixel-art flame drawn as frames (Pixelize or
+  the pixel editor, 6-8 frames) → Skeletal clips: the body plays the frames while idle and win move it. Spine 4.2:
+  the sparkles and the flame are sequence attachments (Import Data finds sparkle_00..07, body_00..); Godot: the
+  frames change on time.
+- [x] What fails goes into its milestone's note in IMPLEMENTATION "The 2D track".
+
+**Results, 2026-12-04 (the laptop, Godot 4.7.1, the GPU busy elsewhere: CPU steps only).** Format and lint: 18 files
+formatted, 4 lint fixes. pytest: 608 passed (3 torch-only tests fail in the base venv, as on main). Godot harness 2 of 2.
+Playwright 127 of 127, after fixing: the nine-slice and skeletal forms sent `key: "image_0"` for a version without it
+(the step refused it), the MCP labels of the four new steps, three stale tests. In the app, with uploaded pictures:
+nine-slice (margins 21 px on a 256 px panel; Godot: corners kept from 580 x 120 down to 50 x 50, the StyleBox on a
+Button), a win effect (rays, star burst), a symbol with eight clips (shine inside the outline, `ding` at 0.24 s on
+win, the rays' loop seamless: 30 degrees, one ray spacing, over 2 s), a stack of letters (each in turn), a pixel flame
+of 6 frames from the pixel editor (Godot: a frame every 0.1 s; Spine 4.2 JSON: sequence attachments body and
+sparkle), an atlas of two sheets (trimmed frames keep their 16 x 24 through AtlasTexture margins). Also fixed: Finish
+described a sprite sheet for a panel or tileset, and named a rig export by its raw id. Open: the kit, tile
+transitions and a background from layers (need Z-Image or MoGe on the GPU); Spine's Import Data (no Spine editor
+here). Notes: idle (2 s) is not a whole number of the flame's 0.6 s cycle, so its frames restart at the loop; Godot
+warns about each leaf Bone2D's length (cosmetic).
+
+**GPU session: what is left before `sp4-sequences` merges (written 2026-12-06).** Everything on the CPU side
+passed on 2026-12-04 (above). These need the GPU free (no bench or generation running), Z-Image and MoGe installed
+(Setup), Godot 4.7.1, and for item 5 the Spine 4.2 editor. Record each result under its item here, failures in the
+milestone's note in IMPLEMENTATION "The 2D track".
+
+1. [x] **A kit (2D-7 part 2).** New asset → A 2D picture or sprite → **A set drawn alike**: subjects `sword`,
+   `shield`, `potion` (one a line), kind icon, folder `kit-test`, pixel art on (PICO-8). Pass: the progress shows
+   each subject in turn; three assets in `kit-test`, tagged `kit`, drawn alike (same outline, light and palette).
+   Optional: Stop during the second, the third is not started. Then in the Library select the three → batch
+   export → **one atlas** (2D-3 part 3): one page PNG with the three sprites; in Godot each `AtlasTexture` shows its
+   sprite, nothing cut off.
+   - **Result, 2026-12-06: passes.**
+     - **The kit:** the progress showed "0 of 3", "1 of 3" and so on. The first picture took 7.5 min (Z-Image
+       read from the USB disk; since then a copy on D:), the next two about 15 s each. Three assets in `kit-test`, tagged `kit`,
+       drawn alike: flat line icons, same line weight, no shading. The sword came out light-on-dark, the shield
+       and potion dark.
+     - **The atlas:** one page, `kit_0.png`. In Godot each `AtlasTexture` with its margin puts back the pixelized
+       picture pixel for pixel; nothing is cut off.
+     - **Fixed (`efbec27`):** every SpriteFrames after the first declared the earlier `.tres` files as page
+       textures.
+     - **Not tried:** Stop during the second picture.
+2. [ ] **Tile transitions (2D-5).** Two seamless tiles: Picture → Tiles, `grass` and `dirt` (two assets, or two
+   versions of one). On the grass tile: Parts → **Tile transitions**, other = the dirt tile, names `grass` `dirt`.
+   Pass: `report.json` `pass` true (`joint_ratio` ≤ 1.1), the 4 × 4 preview with no hard seam where the terrains
+   meet. Export `godot-2d` → Godot: the `TileSet`'s terrain set (Match Corners, two terrains); paint a
+   `TileMapLayer` in terrain mode: the right transition tile appears at every corner.
+   - **Result, 2026-12-06: fails in Godot; the rest passes.**
+     - **The tiles and transitions pass:** grass and dirt are two versions of one asset (seam ratio 0.82 and
+       0.65). The transitions have `pass` true and `joint_ratio` 0.925, and the preview shows no hard seam.
+     - **The TileSet is right:** Match Corners, `grass` and `dirt`, and the corners agree with `tileset.json`.
+     - **The painter doesn't pick the right tile at every corner:** a dirt rectangle painted into grass gets a wavy
+       edge, and an irregular patch 4 corners that disagree (hard square cuts). See IMPLEMENTATION 2D-5. Open: a
+       decision on the tiles' own terrain.
+     - **Fixed (`efbec27`):** the export's done panel gave a sprite sheet's next step for a tileset.
+3. [x] **An animated background from layers (SP3).** A wide picture (a landscape for a reel background) → Layers
+   (count 3-4) → on the layers version **Animated background** (`rig2d` kind background, clip `ambient`). Pass:
+   the preview's 8 s loop never shows a layer's edge and doesn't jump at the loop. Export `godot-skeleton2d`:
+   Godot plays `ambient` looping, no edge at any moment; the README lists the layers' scroll scales.
+   - **Result, 2026-12-06: passes.**
+     - **The inputs:** a 1920 × 1088 dusk landscape, then 4 layers (scroll scales 0.05, 0.064, 0.53, 1).
+     - **The rig:** each layer is over-scaled by twice its largest drift. `ambient` starts and ends on the same key
+       with an ease, so no edge shows and nothing jumps at the loop.
+     - **Godot:** the scene plays on its own and loops. Sampled for 9 s in real time on magenta, no frame shows
+       an edge.
+     - **The budget warns** "pages 4 of 2": each full-size layer takes its own 2048 page.
+     - **Fixed (`6148d80`):** the rig exports' README didn't give the scroll scales.
+4. [x] **The same background in `spine`** and, from the CPU session's assets, any export not opened yet in Godot.
+   - **Result, 2026-12-06:** the Spine export is well formed: 4.2, the four layer bones and slots, `ambient` on
+     all four, the parts in `images/`. Every rig from the CPU session (gem, flame, letters, rays) and the atlas
+     and panel had been opened in Godot on 2026-12-04.
+5. [ ] **Spine 4.2 Import Data** of four exports (`spine/<asset>.json`): the symbol with `shine` (the band only
+   inside the outline: clipping), the win effect (`rays` + `burst`; the events `ding`, `coin` under Events and on
+   the clips' timelines), the pixel flame (sequence attachments `body_00`…, playing while idle and win move it),
+   and the background. Pass: no import warnings, every clip plays as Effigy's preview did. Without the editor here:
+   leave unchecked, it is the only item that can wait for after the merge.
+6. [ ] **Then merge.** On `sp4-sequences`: `uv run pytest -q`, `npm run build` and the Playwright suite in `ui/`
+   once more, `uv run ruff check .`. If green, merge `sp4-sequences` into `main` (it holds the whole stack, one
+   merge). The last line of this part: the date and what was merged.
+   - **Checks, 2026-12-06** (at `6148d80`, before this note):
+     - `uv run ruff check .` and `ruff format --check`: clean.
+     - `uv run pytest -q`: 608 passed, 39 skipped, 3 failed. The failures are
+       `test_blender_ops::test_solid_cleanup_fills_a_hollow_double_skin` and
+       `test_solid_cleanup_counts_the_parts_it_drops`, and `test_mesh_checks::test_denoise_surface_smooths_noise_keeps_a_crease`.
+       The branch changes none of that code, so they fail on `main` too.
+     - `npm run build`: OK. Playwright: 127 passed.
+     - **The merge itself is the owner's** (main's ruleset).
