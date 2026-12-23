@@ -266,3 +266,27 @@ def test_asset_kind(tmp_path, monkeypatch):
     assert by_id["wall_tiles"]["kind"] == "2d" and "kind" not in by_id["barrel"]
     with pytest.raises(ApiError):
         library.create_asset("x", kind="4d")
+
+
+def test_a_locked_file_leaves_a_delete_whole(tmp_path, monkeypatch):
+    """A file open elsewhere (Windows): deleting an asset or a branch refuses with 409 busy and moves nothing,
+    where shutil.move copied, deleted all but the locked file, then raised."""
+    monkeypatch.setenv("EFFIGY_LIBRARY", str(tmp_path))
+    a = library.create_asset("crate")["id"]
+    up = finish(a, "upload", None)["version"]
+    cl = finish(a, "clean", up)["version"]
+    re_ = finish(a, "remesh", cl)["version"]
+    real = os.rename
+
+    def locked(s, d):
+        if Path(s).name in (re_, a):  # the branch's second version, and the asset folder
+            raise PermissionError("in use")
+        real(s, d)
+
+    monkeypatch.setattr(library.os, "rename", locked)
+    for delete in (lambda: library.delete_versions(a, cl), lambda: library.delete_asset(a)):
+        with pytest.raises(ApiError) as e:
+            delete()
+        assert e.value.status == 409 and e.value.code == "busy"
+        assert [m["version"] for m in library.versions(a)] == [up, cl, re_]
+        assert library.trash() == [] and not any((tmp_path / "_trash").iterdir())

@@ -651,3 +651,45 @@ def test_an_output_may_be_a_folder_of_files_but_not_an_empty_one(tmp_path):
     assert jobs._check_outputs(tmp_path, out) == "missing outputs: ['frames']"
     (tmp_path / "frames" / "a.png").write_bytes(b"x")
     assert jobs._check_outputs(tmp_path, out) is None
+
+
+def test_files_refuses_unc_drive_and_absolute_paths_before_touching_them(client, monkeypatch):
+    """A UNC, drive or rooted path discards the asset folder in pathlib, and resolving \\\\host\\share would reach
+    out over SMB (an NTLM hash leak): refused with the same 404 before any filesystem call."""
+    asset = client.post("/api/assets", json={"name": "Crate"}).json()["id"]
+    seen = []
+    real = Path.resolve
+    monkeypatch.setattr(
+        Path, "resolve", lambda self, *a, **k: seen.append(str(self)) or real(self, *a, **k)
+    )
+    for bad in (
+        "%5C%5Cevil%5Cshare%5Cx.png",
+        "//evil/share/x.png",
+        "C:/evil.png",
+        "C:evil.png",
+        "%5Cevil.png",
+        "a/..%5C..%5Cevil.png",
+    ):
+        r = client.get(f"/files/{asset}/{bad}")
+        assert r.status_code == 404 and r.json()["error"]["code"] == "not_found", bad
+    assert not [s for s in seen if "evil" in s]
+
+
+def test_a_cancel_after_the_result_leaves_the_job_done_and_the_worker_warm(client, monkeypatch):
+    """A cancel landing after the worker's RESULT (the job waits for the cache, then reads the VRAM) is too
+    late: the job ends done, its version stays, the warm worker is not killed."""
+    monkeypatch.setattr(jobs, "SERVE", {"_echo"})
+    asset = client.post("/api/assets", json={"name": "Crate"}).json()["id"]
+    assert wait(client, run(client, asset, op="generate"))["status"] == "done"
+    pid, real = jobs._worker.proc.pid, jobs._free_gb
+
+    def free():  # in the window between the RESULT and the end
+        jobs.cancel(next(j for j in jobs.JOBS.values() if j.status == "running").id)
+        return real()
+
+    monkeypatch.setattr(jobs, "_free_gb", free)
+    job = wait(client, run(client, asset, op="texture"))
+    assert job["status"] == "done" and (library.asset_dir(asset) / job["version"]).is_dir()
+    assert jobs._worker.proc.pid == pid and jobs._worker.proc.poll() is None
+    monkeypatch.setattr(jobs, "_free_gb", real)
+    jobs.evict()

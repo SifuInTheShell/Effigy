@@ -53,3 +53,25 @@ def test_set_license(client, tmp_path):  # noqa: F811
     r = client.post("/api/assets/license", json={"ids": [hero], "license": "CC0-1.0"}).json()
     assert r["changed"] == [] and "experimental engine" in r["refused"][0]["message"]
     assert all(flags())
+
+
+def test_an_animation_with_a_restricted_clip_pack_keeps_the_asset_restricted(client):  # noqa: F811
+    """set_license refuses, as a clip pack's clearance does, an anim version made with a pack that is not cleared;
+    a cleared (commercial) pack row does not stop it."""
+    hero = library.create_asset("hero")["id"]
+    library.update_asset(hero, origin={"license": "", "restricted": True})
+    d = library.new_version(hero, "anim")
+    row = {"name": "clip-pack/ref", "commercial": False}
+    library.write_meta(
+        d, None, {}, {"outputs": {}, "metrics": {"clip_packs": [row]}, "restricted": True}
+    )
+    r = client.post("/api/assets/license", json={"ids": [hero], "license": "own"}).json()
+    assert r["changed"] == [] and "clip-pack/ref" in r["refused"][0]["message"]
+    assert library.versions(hero)[0]["restricted"] is True
+
+    meta = d / "meta.json"
+    m = json.loads(meta.read_text(encoding="utf-8"))
+    m["metrics"]["clip_packs"][0]["commercial"] = True  # the owner cleared the pack
+    meta.write_text(json.dumps(m), encoding="utf-8")
+    r = client.post("/api/assets/license", json={"ids": [hero], "license": "own"}).json()
+    assert r["changed"] == [hero] and library.versions(hero)[0]["restricted"] is False

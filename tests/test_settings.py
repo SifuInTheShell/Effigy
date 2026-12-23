@@ -1,5 +1,6 @@
 """settings.json: two writes at once both land (audit 2026-10-10, BE-004)."""
 
+import json
 import threading
 import time
 
@@ -40,3 +41,30 @@ def test_the_port_env_then_setup_then_8000(tmp_path, monkeypatch):
     assert (settings.port(), settings.port_source()) == (8001, "settings")
     monkeypatch.setenv("EFFIGY_PORT", "8002")
     assert (settings.port(), settings.port_source()) == (8002, "env")
+
+
+def test_a_save_retries_a_file_open_elsewhere_and_leaves_no_tmp(tmp_path, monkeypatch):
+    """Windows refuses the replace while another thread reads the file: retried, then written; refused for good,
+    it raises and leaves no .tmp behind (library._write and settings.write share it)."""
+    from pathlib import Path
+
+    import pytest
+
+    p, real, calls = tmp_path / "meta.json", Path.replace, []
+
+    def flaky(self, target):
+        calls.append(self)
+        if len(calls) <= fails:
+            raise PermissionError(13, "in use")
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "replace", flaky)
+    monkeypatch.setattr(settings.time, "sleep", lambda s: None)
+    fails = 2
+    settings.write_json(p, {"star": True})
+    assert json.loads(p.read_text()) == {"star": True} and len(calls) == 3
+    fails, calls[:] = 99, []
+    with pytest.raises(PermissionError):
+        settings.write_json(p, {"star": False})
+    assert json.loads(p.read_text()) == {"star": True} and len(calls) == 10
+    assert [f.name for f in tmp_path.iterdir()] == ["meta.json"]

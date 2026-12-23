@@ -76,6 +76,7 @@ class Job:
     stop: Callable[[], None] | None = None  # how to cancel a running proc (default: terminate)
     budget: float | None = None  # GB its step process may allocate on the GPU (M45 pre-flight)
     free_gb: float | None = None  # free VRAM (GB) the pre-flight saw before a cold start (BE-006)
+    replied: bool = False  # its RESULT came: a cancel no longer applies
 
     progress: float | None = None  # the step's last PROGRESS line (the MCP bridge polls it)
     text: str = ""
@@ -244,6 +245,14 @@ def _read(job: Job, stdout, rid: str | None = None) -> tuple[str, dict] | None:
     return None
 
 
+def _replied(job: Job, reply: tuple[str, dict] | None) -> tuple[str, dict] | None:
+    """Mark a RESULT unless a cancel came first: under `_state`, so a cancel either won or sees the flag."""
+    if reply and reply[0] == "RESULT":
+        with _state:
+            job.replied = job.status != "cancelled"
+    return reply
+
+
 def _run_oneshot(job: Job, in_dir: Path | None, out: Path) -> tuple[str, dict] | None:
     params, file = json.dumps(job.params), out / "_params.json"
     if len(params) > 8000:  # Windows' command line stops at ~32k: long params go in a file (§3.1)
@@ -258,7 +267,7 @@ def _run_oneshot(job: Job, in_dir: Path | None, out: Path) -> tuple[str, dict] |
         if job.status == "cancelled":  # cancel() ran before there was a process to stop
             _kill_tree(proc)
         threading.Thread(target=_pump, args=(lambda: job, proc.stderr), daemon=True).start()
-        reply = _read(job, proc.stdout)
+        reply = _replied(job, _read(job, proc.stdout))
         rc = proc.wait()
         proc.stdout.close()  # _read stops at the reply; an open pipe per finished job ran out of handles
         if rc and (
@@ -376,7 +385,7 @@ def _run_resident(job: Job, in_dir: Path | None, out: Path) -> tuple[str, dict] 
     req |= {"in": str(in_dir) if in_dir else None, "budget": job.budget}
     w.proc.stdin.write(json.dumps(req) + "\n")
     w.proc.stdin.flush()
-    reply = _read(job, w.proc.stdout, rid=job.id)
+    reply = _replied(job, _read(job, w.proc.stdout, rid=job.id))
     if reply is None:  # the worker died (cancel or crash); the exit code may be all it left (M46)
         evict()
         how = f"exited {_rc(w.proc.returncode)} without ERROR"
@@ -447,7 +456,7 @@ def cancel(job_id: str) -> None:
     job = get(job_id)
     with _state:
         prev = job.status
-        if prev not in ("queued", "running"):
+        if prev not in ("queued", "running") or job.replied:
             return
         job.status = "cancelled"
     if prev == "queued":
