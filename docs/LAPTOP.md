@@ -218,11 +218,12 @@ and ruff included. What it is: IMPLEMENTATION "Flow models off the host" (C1) an
 - [x] **Faithful** (Pixal3D), the crate and the character: the whole card with `0` and with `1` (does its decode
   drop?); budget 10.7 with `1` (a 12 GB card); at 1536 on the whole card with `1` (does `faithful-hd` fit 16 GB
   now?).
-- [ ] **Texture** once: the app's Retexture on a UV-mapped version with `EFFIGY_LOW_VRAM=1` set before starting
+- [x] **Texture** once: the app's Retexture on a UV-mapped version with `EFFIGY_LOW_VRAM=1` set before starting
   the app (`run.bat`): the version's `meta.json` metrics say `low_vram: "on"`; the textures look as without it.
-- [ ] **C1 on this laptop:** the app as usual, Fast and Faithful from the UI: the step process's memory in Task
-  Manager at load and at its peak (C1 measured 7.0 and 7.3 GB on a 4090 desktop), and after a reboot (a cold file
-  cache) the first generate's time against a second one.
+- [x] **C1 on this laptop, the memory:** the app as usual, Fast and Faithful: the step process's memory at load and
+  at its peak (C1 measured 7.0 and 7.3 GB on a 4090 desktop). Run through the app's HTTP API, not by hand in the UI.
+- [ ] **C1 on this laptop, a cold start:** after a reboot (a cold file cache) the first generate's time against a
+  second one. The owner picks the time.
 - [ ] **Record** it all in a new `docs/bench/m73-m74.md` (the inputs, the numbers per run, what was seen). The
   next step is M77: the patched peaks into `server/presets.py`, so Setup offers Fast on an 8 GB card.
 
@@ -253,7 +254,8 @@ torch's pool did not hold), `peak_card_gb` and `peak_outside_gb`. Same recipe as
   `outside_gb`, its `card_gb` and `reserved_gb`. Then the same on the whole card (`EFFIGY_LOW_VRAM=0`, no budget):
   is the outside part there too (the CUDA context, cuBLAS, the kernels' own buffers) or only under the cap?
 - [x] **The anvil, `1`, budget 6.7**, for a passing run's `vram_stages` beside the crate's.
-- [ ] **Texture** and **C1** as listed above.
+- [x] **Texture** and **C1's memory** as listed above.
+- [ ] **C1's cold start** as listed above.
 - [x] Results into `docs/bench/m73-m74.md` ("Second run"), then the decision: M75 (the neighbour map on the CPU),
   or an 8 GB budget that subtracts the measured `outside_gb`, or both; M77 after the crate passes.
 
@@ -266,4 +268,12 @@ torch's pool did not hold), `peak_card_gb` and `peak_outside_gb`. Same recipe as
   1. `torch.cuda.empty_cache()` before `_simplify_unwrap`: an estimated 1.5 GB less, about 8.4 GiB on the card.
   2. Then the decoders' mesh step in chunks.
   3. M77 once the crate fits.
-- **Texture and C1** are still open.
+- **Texture and C1** are still open (see the third run).
+
+**Third run results, 2026-12-24** (`docs/bench/m73-m74.md` "Third run"):
+- **Texture passes:** `low_vram: "on"`, no texel more than 3 of 255 away from the run without it, no time lost. The
+  whole card peaked at 5.0 GB.
+- **C1's memory:** 6.8 GB for Fast and 7.2 GB for Faithful at the peak (working set), as on the 4090 desktop.
+- **Times with the models on the USB hard disk:** Fast 274 s, then 49 s. Faithful 468 s, and its second run samples
+  just as slowly, because it reads 20.5 GB from the disk every time.
+- **Still open:** the first generate after a reboot.
