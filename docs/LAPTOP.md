@@ -223,7 +223,7 @@ and ruff included. What it is: IMPLEMENTATION "Flow models off the host" (C1) an
 - [x] **C1 on this laptop, the memory:** the app as usual, Fast and Faithful: the step process's memory at load and
   at its peak (C1 measured 7.0 and 7.3 GB on a 4090 desktop). Run through the app's HTTP API, not by hand in the UI.
 - [ ] **C1 on this laptop, a cold start:** after a reboot (a cold file cache) the first generate's time against a
-  second one. The owner picks the time.
+  second one. Partly run on 2026-12-27: Fast's first generate took 357 s. Other work on the machine spoiled the rest.
 - [ ] **Record** it all in a new `docs/bench/m73-m74.md` (the inputs, the numbers per run, what was seen). The
   next step is M77: the patched peaks into `server/presets.py`, so Setup offers Fast on an 8 GB card.
 
@@ -276,4 +276,5 @@ torch's pool did not hold), `peak_card_gb` and `peak_outside_gb`. Same recipe as
 - **C1's memory:** 6.8 GB for Fast and 7.2 GB for Faithful at the peak (working set), as on the 4090 desktop.
 - **Times with the models on the USB hard disk:** Fast 274 s, then 49 s. Faithful 468 s, and its second run samples
   just as slowly, because it reads 20.5 GB from the disk every time.
-- **Still open:** the first generate after a reboot.
+- **After a restart, 2026-12-27:** Fast's first generate took 357 s, against 274 s without a restart.
+- **Still open:** a clean second Fast and Faithful after a restart.
